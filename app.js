@@ -1,9 +1,8 @@
 'use strict';
 // ===== Cấu hình =====
-// Thêm kho 2027: đặt tên file vào "file" của kho đó.
 const STORES = [
-  { id: '2026', file: 'vocab_new_.json' },
-  { id: '2027', file: null }
+  { id: 'C1-C2', file: 'vocab_C1-C2.json' },
+  { id: 'B1-B2', file: 'vocab_B1-B2.json' }
 ];
 const SIZE = 30;   // số từ tối đa mỗi gói
 const ROUND = 5;   // số cặp tối đa mỗi lượt Matching
@@ -30,7 +29,7 @@ function shuffle(a) { // trả về bản sao đã xáo, không đụng vào m�
 let store = STORES[0], words = [], order = null, canSave = true;
 let progress = {}, history = {}, settings = { sound: true };
 let session = null, lastResult = null, lastHash = location.hash, restoring = false;
-const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m' };
+const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m', quizMode: 'combined' };
 
 let corrupted = false;
 function notice(text) {
@@ -59,7 +58,42 @@ function loadAll() {
   game = Object.assign({ xp: 0, streak: 0, last: '', done: [], nick: '' }, loadJSON(GKEY, {}));
 }
 loadAll();
-store = STORES.find(x => x.id === settings.store && x.file) || store;
+store = STORES.find(x => x.id === settings.store) ||
+  (settings.store === '2027' ? STORES[1] : STORES[0]);
+let migratedLegacy = false;
+if (settings.store === '2026' || settings.store === '2027' || !STORES.some(x => x.id === settings.store)) {
+  const oldStore = settings.store;
+  settings.store = oldStore === '2027' ? 'B1-B2' : 'C1-C2';
+  migratedLegacy = true;
+}
+for (const [data, prefixes] of [
+  [progress, [['2026:', 'C1-C2:'], ['2027:', 'B1-B2:']]],
+  [history, [['2026:', 'C1-C2:'], ['2027:', 'B1-B2:']]]
+]) {
+  for (const [from, to] of prefixes) {
+    for (const [k, value] of Object.entries(data)) {
+      if (!k.startsWith(from)) continue;
+      const migrated = to + k.slice(from.length);
+      if (data[migrated] === undefined) data[migrated] = value;
+      else if (data === progress) {
+        if (value === 'known' || data[migrated] !== 'known') data[migrated] = value;
+      } else {
+        const source = value && typeof value === 'object' ? value : {};
+        const target = data[migrated] && typeof data[migrated] === 'object' ? data[migrated] : {};
+        data[migrated] = {
+          ...source,
+          ...target,
+          ok: Math.max(Number(source.ok) || 0, Number(target.ok) || 0),
+          bad: Math.max(Number(source.bad) || 0, Number(target.bad) || 0),
+          seen: Math.max(Number(source.seen) || 0, Number(target.seen) || 0),
+          last: target.last === undefined ? source.last : target.last
+        };
+      }
+      delete data[k];
+      migratedLegacy = true;
+    }
+  }
+}
 notice('');
 
 const keyOf = w => store.id + ':' + norm(w.word);
@@ -77,6 +111,7 @@ function save() {
   } catch (e) { canSave = false; }
   if (!canSave) notice('');
 }
+if (migratedLegacy) save();
 
 // ===== XP, cấp độ, streak, thống kê =====
 // Cấp n cần tổng 50·n·(n−1) XP: cấp 1 = 0, cấp 2 = 100, cấp 3 = 300, cấp 4 = 600…
@@ -184,6 +219,8 @@ function restoreSession() {
       v && v.$s ? new Set(v.$s) : v && v.$w !== undefined ? words[v.$w] : v);
     if (!data || data.sig !== signature() || location.hash !== '#pack-' + data.s.no) return;
     session = data.s; $('search').hidden = true;
+    session.phase ||= 'main'; session.reviewList ||= []; session.reviewDecisions ||= {};
+    if (session.mode === 'quiz') session.quizMode ||= 'combined';
     if (session.mode === 'match' && !session.finished) { // hẹn giờ đã mất khi tải lại
       const r = session.round; r.flash = null; session.locked = false;
       if (r.done.size === r.words.length) advanceRound();
@@ -257,11 +294,40 @@ function voiceNote() {
   return '';
 }
 
+let feedbackAudio = null, feedbackOscillator = null;
+function playAnswerFeedback(correct) {
+  if (!settings.sound || !('AudioContext' in window || 'webkitAudioContext' in window)) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!feedbackAudio)     feedbackAudio = new AudioCtx();
+    if (feedbackAudio.state === 'suspended') feedbackAudio.resume().catch(e => console.warn('Không thể bật âm thanh phản hồi.', e));
+    if (feedbackOscillator) feedbackOscillator.stop();
+    const oscillator = feedbackAudio.createOscillator(), gain = feedbackAudio.createGain();
+    feedbackOscillator = oscillator;
+    oscillator.type = 'sine';
+    oscillator.frequency.value = correct ? 660 : 220;
+    gain.gain.setValueAtTime(0.0001, feedbackAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.09, feedbackAudio.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, feedbackAudio.currentTime + 0.16);
+    oscillator.connect(gain); gain.connect(feedbackAudio.destination);
+    oscillator.addEventListener('ended', () => { if (feedbackOscillator === oscillator) feedbackOscillator = null; });
+    oscillator.start(); oscillator.stop(feedbackAudio.currentTime + 0.17);
+  } catch (e) { console.warn('Không phát được âm thanh phản hồi.', e); }
+}
+function answerFeedbackMarkup(status, message = '') {
+  if (!status) return '<div class="answer-feedback" aria-live="polite"></div>';
+  const correct = status === 'ok';
+  const particles = correct ? '<span class="particles" aria-hidden="true">' +
+    Array.from({ length: 8 }, () => '<i></i>').join('') + '</span>' : '';
+  return `<div class="answer-feedback ${correct ? 'is-correct' : 'is-incorrect'}" role="status" aria-live="polite">
+    <span class="feedback-icon" aria-hidden="true">${correct ? '✓' : '✗'}</span><span>${esc(message)}</span>${particles}</div>`;
+}
+
 // ===== Hiển thị danh sách (giữ nguyên) =====
 const tag = (cls, txt, en) => txt ? `<p class="${cls}"${en ? ' lang="en"' : ''}>${esc(txt)}</p>` : '';
-const markBtn = (w, v, label) => {
+const markBtn = (w, v, label, disabled = false) => {
   const k = keyOf(w);
-  return `<button data-key="${esc(k)}" data-status="${v}" aria-pressed="${progress[k] === v}">${label}</button>`;
+  return `<button data-key="${esc(k)}" data-status="${v}" aria-pressed="${progress[k] === v}" ${disabled ? 'disabled' : ''}>${label}</button>`;
 };
 
 function entry(w) {
@@ -292,6 +358,12 @@ const MODES = {
             why: 'phiên âm trùng với từ khác nên nghe không phân biệt được',
             desc: 'Nghe phát âm rồi gõ từ nghe được.' }
 };
+const QUIZ_MODES = {
+  en2vi: { label: 'Word → Meaning' },
+  vi2en: { label: 'Meaning → Word' },
+  cloze: { label: 'Context Completion' },
+  combined: { label: 'Mixed / Combined Quiz' }
+};
 
 function setupPanel(pack) {
   const M = MODES[cfg.mode];
@@ -306,12 +378,14 @@ function setupPanel(pack) {
       (eligible < pack.length && M.why ? ` (loại ${pack.length - eligible} từ vì ${M.why})` : '') + '.</p>';
   }
   if (cfg.mode === 'quiz') {
-    info += `<p class="info">Dạng điền câu dùng được cho ${pack.filter(blankOf).length}/${pack.length} từ; từ còn lại dùng hai dạng nghĩa. ` +
-      'Dữ liệu không có đồng nghĩa/trái nghĩa nên không tạo dạng câu hỏi đó.</p>';
+    info += cfg.quizMode === 'cloze'
+      ? `<p class="info">Context Completion có thể tạo câu cho ${pack.filter(blankOf).length}/${pack.length} từ; từ không đủ ngữ cảnh sẽ bị bỏ qua.</p>`
+      : `<p class="info">Dạng điền câu dùng được cho ${pack.filter(blankOf).length}/${pack.length} từ; Combined sẽ bỏ qua từ không tạo được câu hợp lệ.</p>`;
   }
   const need = eligible < M.min;
   return `<section class="setup" aria-label="Cấu hình phiên học"><h3>Học gói này</h3>
     <fieldset><legend>Chế độ</legend><div class="tools">${Object.keys(MODES).map(m => opt('mode', m, MODES[m].label, cfg.mode === m)).join('')}</div></fieldset>
+    ${cfg.mode === 'quiz' ? `<fieldset><legend>Dạng Quiz</legend><div class="tools">${Object.entries(QUIZ_MODES).map(([m, x]) => opt('quizMode', m, x.label, cfg.quizMode === m)).join('')}</div></fieldset>` : ''}
     <fieldset><legend>Số từ</legend><div class="tools">${counts.map(n => opt('count', n, n + ' từ', cfg.count === n)).join('')}${opt('count', 'all', `Toàn bộ (${pack.length})`, cfg.count === 'all')}</div></fieldset>
     <fieldset><legend>Thứ tự</legend><div class="tools">${opt('shuffle', 'false', 'Thứ tự gốc', !cfg.shuffle)}${opt('shuffle', 'true', 'Ngẫu nhiên', cfg.shuffle)}</div></fieldset>
     ${cfg.mode === 'flash' ? `<fieldset><legend>Chiều học</legend><div class="tools">${opt('dir', 'w2m', 'Nhìn từ đoán nghĩa', cfg.dir === 'w2m')}${opt('dir', 'm2w', 'Nhìn nghĩa đoán từ', cfg.dir === 'm2w')}</div></fieldset>` : ''}
@@ -362,12 +436,13 @@ const QB = {
     return blank ? makeQ('cloze', w, c, x => x.word, x => !wordRe(x.word, 'i').test(w.example), { blank }) : null;
   }
 };
-function buildQuiz(list, pack) {
-  const ctx = { pack, prevPos: -1 }, cycle = shuffle(['en2vi', 'vi2en', 'cloze']);
+function buildQuiz(list, pack, mode) {
+  const ctx = { pack, prevPos: -1 }, cycle = mode === 'combined'
+    ? shuffle(['en2vi', 'vi2en', 'cloze']) : [mode];
   const qs = [], skipped = [];
-  list.forEach((w, i) => { // xoay vòng 3 dạng; từ không đủ điều kiện một dạng thì chuyển sang dạng kế tiếp
+  list.forEach((w, i) => {
     let q = null;
-    for (let j = 0; j < 3 && !q; j++) q = QB[cycle[(i + j) % 3]](w, ctx);
+    for (let j = 0; j < cycle.length && !q; j++) q = QB[cycle[(i + j) % cycle.length]](w, ctx);
     if (q) qs.push(q); else skipped.push(w);
   });
   return { qs, skipped };
@@ -399,7 +474,7 @@ function makeRound(group) {
   const left = shuffle(group);
   let right = shuffle(group);
   for (let t = 0; t < 10 && group.length > 1 && right.every((w, i) => w === left[i]); t++) right = shuffle(group);
-  return { words: group, left, right, done: new Set(), sel: { l: null, r: null }, flash: null };
+  return { words: group, left, right, done: new Set(), sel: { l: null, r: null }, flash: null, feedback: null };
 }
 
 // ===== Phiên học: khung chung =====
@@ -416,7 +491,7 @@ function endSession() {
   dropSession();
   $('search').hidden = false;
 }
-const inProgress = () => !!session && !session.finished && (session.results.length > 0 || (session.mode === 'flash' && session.idx > 0));
+const inProgress = () => !!session && !session.finished && (session.results.length > 0 || (session.mode === 'flash' && (session.idx > 0 || session.phase === 'review')));
 function requestExit() {
   if (inProgress() && !confirm('Thoát phiên học? Câu đã trả lời và XP đã nhận vẫn được lưu, nhưng không có thưởng hoàn thành.')) return false;
   endSession();
@@ -455,20 +530,38 @@ function finish() {
   render();
 }
 
+function activeFlashList(s) {
+  return s.phase === 'review' ? s.reviewList : s.list;
+}
+
+function beginFlashReview() {
+  const s = session, seen = new Set();
+  s.reviewList = s.list.filter(w => {
+    const k = keyOf(w);
+    const status = s.marks[k] || progress[k];
+    if (status !== 'review' || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  if (!s.reviewList.length) { finish(); return; }
+  s.phase = 'review'; s.idx = 0; s.flipped = false; s.top = true;
+  render();
+}
+
 function startSession() {
   const no = Number(location.hash.slice(6)), pack = packOf(no), M = MODES[cfg.mode];
   let pool = pack.filter(M.ok);
   if (cfg.shuffle) pool = shuffle(pool);
   const list = cfg.count === 'all' ? pool : pool.slice(0, cfg.count);
   const s = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), xp: 0, bonus: false, seen: new Set(), mode: cfg.mode, no, pack, dir: cfg.dir, list, idx: 0, results: [], locked: false, finished: false,
-    timers: [], marks: {}, notes: [], flipped: false, lockedAt: 0, attempts: 0, hints: 0, revealed: false, draft: '', fb: null, autoplay: true, chosen: null };
+    timers: [], marks: {}, notes: [], flipped: false, phase: 'main', reviewList: [], reviewDecisions: {}, lockedAt: 0, attempts: 0, hints: 0, hintStage: 0, revealed: false, draft: '', fb: null, autoplay: true, chosen: null, quizMode: cfg.quizMode };
   if (pack.length > pool.length) s.notes.push(`${pack.length - pool.length} từ bị loại khỏi chế độ này vì ${M.why}.`);
   if (cfg.mode === 'quiz') {
-    const { qs, skipped } = buildQuiz(list, pack);
+    const { qs, skipped } = buildQuiz(list, pack, cfg.quizMode);
     s.qs = qs; s.total = qs.length;
     if (skipped.length) s.notes.push(`${skipped.length} từ không tạo được câu hỏi hợp lệ nên bị bỏ qua.`);
     const c = t => qs.filter(q => q.type === t).length;
-    s.notes.push(`Gồm ${c('en2vi')} câu từ → nghĩa, ${c('vi2en')} câu nghĩa → từ, ${c('cloze')} câu điền từ.`);
+    s.notes.push(`Dạng ${QUIZ_MODES[cfg.quizMode].label}: ${c('en2vi')} câu từ → nghĩa, ${c('vi2en')} câu nghĩa → từ, ${c('cloze')} câu điền từ.`);
   } else if (cfg.mode === 'match') {
     const { rounds, dropped } = buildRounds(list);
     s.rounds = rounds; s.ri = 0; s.wrong = new Set(); s.processed = 0;
@@ -486,12 +579,14 @@ function startSession() {
 }
 
 // ===== Phiên học: hiển thị =====
-const curWord = () => session.mode === 'quiz' ? session.qs[session.idx].w : session.list[session.idx];
+const curWord = () => session.mode === 'quiz' ? session.qs[session.idx].w
+  : session.mode === 'flash' ? activeFlashList(session)[session.idx] : session.list[session.idx];
 function frame(inner, processed) {
-  const s = session, snd = s.mode !== 'flash' && s.mode !== 'listen';
-  return `<div class="sbar"><button data-act="exit">← Thoát</button><strong>${MODES[s.mode].label} · Gói ${s.no}</strong>
-    ${snd ? `<label class="snd"><input type="checkbox" data-setting="sound" ${settings.sound ? 'checked' : ''}> Phát âm khi đúng</label>` : ''}</div>
-    <p class="count">${processed}/${s.total}</p><progress value="${processed}" max="${s.total || 1}"></progress>${inner}`;
+  const s = session, total = s.mode === 'flash' && s.phase === 'review' ? s.reviewList.length : s.total;
+  const title = s.mode === 'flash' && s.phase === 'review' ? 'Ôn tập cuối phiên' : `${MODES[s.mode].label} · Gói ${s.no}`;
+  return `<div class="sbar"><button data-act="exit">← Thoát</button><strong>${title}</strong>
+    <label class="snd"><input type="checkbox" data-setting="sound" ${settings.sound ? 'checked' : ''}> Âm thanh</label></div>
+    <p class="count">${processed}/${total}</p><progress value="${processed}" max="${total || 1}"></progress>${inner}`;
 }
 function revealBlock(w) {
   return `<div class="reveal"><p class="fw2" lang="en">${esc(w.word)}</p>
@@ -501,7 +596,8 @@ function revealBlock(w) {
 const nextBtn = () => `<div class="tools"><button class="primary" data-act="next" data-af>${session.idx + 1 >= session.total ? 'Xem kết quả' : 'Tiếp tục'}</button></div>`;
 
 function renderFlash() {
-  const s = session, w = s.list[s.idx];
+  const s = session, list = activeFlashList(s), w = list[s.idx];
+  const decided = s.phase === 'review' && Boolean(s.reviewDecisions[keyOf(w)]);
   const wordFace = tag('fw', w.word, 1) + tag('meta', w.ipa) + tag('meta', w.pos ? '(' + w.pos + ')' : '');
   const front = s.dir === 'w2m' ? wordFace : tag('fm', w.meaning) + tag('meta', w.pos ? '(' + w.pos + ')' : '');
   const back = s.dir === 'w2m' ? tag('fm', w.meaning) + tag('ex', w.example, 1) : wordFace + tag('ex', w.example, 1);
@@ -512,9 +608,11 @@ function renderFlash() {
       <div class="face back" aria-hidden="${!s.flipped}"><div class="fbody">${back}</div></div></div></div>
     <p class="sr" aria-live="polite">${plain}</p>
     <div class="tools"><button data-act="fprev" ${s.idx === 0 ? 'disabled' : ''}>← Trước</button><button data-act="flip">Lật thẻ</button>
-      <button data-act="fnext">${s.idx + 1 >= s.total ? 'Hoàn thành' : 'Sau →'}</button></div>
+      <button data-act="fnext">${s.idx + 1 >= list.length ? (s.phase === 'main' ? 'Hoàn thành' : 'Kết thúc ôn tập') : decided ? 'Tiếp tục ôn' : 'Sau →'}</button></div>
     <div class="tools"><button data-act="speak" ${hasTTS ? '' : 'disabled'}>Phát âm</button>
-      ${markBtn(w, 'known', 'Đã nhớ')}${markBtn(w, 'review', 'Cần ôn lại')}</div>
+      ${markBtn(w, 'known', 'Đã nhớ', decided)}${markBtn(w, 'review', 'Cần ôn lại', decided)}</div>
+    ${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}
+    ${s.phase === 'review' ? '<p class="info">Chọn “Đã nhớ” để loại từ khỏi lần ôn sau; từ còn cần ôn sẽ được lưu lại.</p>' : ''}
     ${hasTTS ? '' : '<p class="info">Trình duyệt này chưa hỗ trợ phát âm; bạn vẫn học được bằng văn bản.</p>'}`, s.idx + 1);
 }
 
@@ -533,7 +631,7 @@ function renderQuiz() {
   let fb = '';
   if (done) {
     const right = q.options[s.chosen].ok;
-    fb = `<p class="fb ${right ? 'ok' : 'bad'}" role="status">${right ? '✓ Chính xác!' : '✗ Chưa đúng.'}</p>${nextBtn()}${revealBlock(q.w)}`;
+    fb = `${answerFeedbackMarkup(right ? 'ok' : 'bad', right ? 'Chính xác!' : 'Chưa đúng.')}${nextBtn()}${revealBlock(q.w)}`;
   }
   const note = q.options.length < 4 ? `<p class="info">Câu này chỉ có ${q.options.length} lựa chọn vì không đủ đáp án nhiễu hợp lệ.</p>` : '';
   return frame(`<section class="panel"><p class="qtype">${head}</p>${body}<div class="opts">${opts}</div>${note}<div aria-live="polite">${fb}</div></section>`, s.idx + (done ? 1 : 0));
@@ -556,11 +654,15 @@ function renderType(listen) {
        <p class="pattern" lang="en" aria-label="${letterCount(w.word)} chữ cái">${esc(pattern(w.word, s.hints))}</p>`;
   const form = `<form id="ansform" class="ans" autocomplete="off"><input id="ans" lang="en" autocomplete="off" autocapitalize="none" spellcheck="false"
       aria-label="Từ tiếng Anh" value="${esc(s.draft)}" ${done ? 'disabled' : 'data-af'}><button class="primary" type="submit" ${done ? 'disabled' : ''}>Kiểm tra</button></form>`;
+  const hints = listen ? `<div class="tools"><button data-act="hint" ${done || s.hintStage >= 2 ? 'disabled' : ''}>
+      ${s.hintStage === 0 ? 'Gợi ý từ loại' : 'Gợi ý phiên âm IPA'}</button></div>
+      ${s.hintStage >= 1 ? `<p class="info">${w.pos ? 'Từ loại: ' + esc(w.pos) : 'Chưa có thông tin từ loại cho mục này.'}</p>` : ''}
+      ${s.hintStage >= 2 ? `<p class="info">${w.ipa ? 'IPA: ' + esc(w.ipa) : 'Chưa có phiên âm IPA cho mục này.'}</p>` : ''}` : '';
   const tools = listen
-    ? `<div class="tools"><button data-act="reveal" ${done ? 'disabled' : ''}>Xem đáp án</button></div>`
+    ? `${hints}<div class="tools"><button data-act="reveal" ${done ? 'disabled' : ''}>Xem đáp án</button></div>`
     : `<div class="tools"><button data-act="hint" ${done || s.hints >= letterCount(w.word) - 1 ? 'disabled' : ''}>Gợi ý chữ cái</button>
        <button data-act="reveal" ${done ? 'disabled' : ''}>Xem đáp án</button></div>`;
-  const fb = s.fb ? `<p class="fb ${s.fb.t}" role="status">${esc(s.fb.m)}</p>` : '<p class="fb" role="status"></p>';
+  const fb = answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m);
   return frame(`<section class="panel">${top}${form}${tools}${fb}${done ? nextBtn() + revealBlock(w) : ''}</section>`, s.idx + (done ? 1 : 0));
 }
 
@@ -573,18 +675,25 @@ function renderMatch() {
     return `<button class="mc ${ok ? 'ok' : ''} ${bad ? 'bad' : ''}" data-act="mpick" data-side="${side}" data-k="${esc(k)}" aria-pressed="${on}"
       ${ok || s.locked ? 'disabled' : ''}${side === 'l' ? ' lang="en"' : ''}>${mark}${esc(side === 'l' ? w.word : w.meaning)}</button>`;
   };
-  const fb = r.flash ? '✗ Chưa khớp, hãy chọn lại.' : r.done.size === r.words.length ? '✓ Hoàn thành lượt này.' : '';
+  const fb = r.feedback ? answerFeedbackMarkup(r.feedback.ok ? 'ok' : 'bad', r.feedback.message)
+    : answerFeedbackMarkup('', '');
   return frame(`<section class="panel"><p class="qtype">Nối từ tiếng Anh với nghĩa · Lượt ${s.ri + 1}/${s.rounds.length}</p>
     <div class="mt"><div class="col">${r.left.map(w => btn(w, 'l')).join('')}</div><div class="col">${r.right.map(w => btn(w, 'r')).join('')}</div></div>
-    <p class="fb ${r.flash ? 'bad' : 'ok'}" role="status">${fb}</p></section>`, s.processed);
+    ${fb}</section>`, s.processed);
 }
 
 function renderSummary() {
   const s = session, r = s.result;
-  let html = `<h2>Hoàn thành ${MODES[s.mode].label}</h2>`;
+  const quizLabel = s.mode === 'quiz' ? ` · ${QUIZ_MODES[s.quizMode].label}` : '';
+  let html = `<h2>Hoàn thành ${MODES[s.mode].label}${quizLabel}</h2>`;
   if (s.mode === 'flash') {
     const m = Object.values(s.marks);
     html += `<p>Đã xem ${s.total} thẻ. Đánh dấu Đã nhớ: ${m.filter(v => v === 'known').length}. Đánh dấu Cần ôn lại: ${m.filter(v => v === 'review').length}.</p>`;
+    if (s.reviewList.length) {
+      const remembered = s.reviewList.filter(w => progress[keyOf(w)] === 'known').length;
+      const stillNeedReview = s.reviewList.filter(w => progress[keyOf(w)] === 'review').length;
+      html += `<p>Ôn cuối phiên: ${s.reviewList.length} từ; đã nhớ ${remembered}; còn ${stillNeedReview} từ được lưu để ôn lần sau.</p>`;
+    }
   } else {
     html += `<p class="score">${r.correct}/${r.total} câu đúng</p><p>Đúng: ${r.correct}. Sai: ${r.wrong}. Độ chính xác: ${r.accuracy}%.</p>`;
     const bad = r.items.filter(i => !i.ok);
@@ -638,7 +747,7 @@ function next() { // sang câu kế tiếp (Quiz, Typing, Listening)
   const s = session;
   if (!s || !s.locked || s.finished) return;
   if (Date.now() - s.lockedAt < 350) return; // Enter lặp/nhấn đúp không được bỏ qua phản hồi
-  Object.assign(s, { locked: false, chosen: null, attempts: 0, hints: 0, revealed: false, draft: '', fb: null, autoplay: true, top: true });
+  Object.assign(s, { locked: false, chosen: null, attempts: 0, hints: 0, hintStage: 0, revealed: false, draft: '', fb: null, autoplay: true, top: true });
   s.idx++;
   if (s.idx >= s.total) finish(); else render();
 }
@@ -648,7 +757,8 @@ function answerQuiz(i) {
   s.locked = true; s.lockedAt = Date.now(); s.chosen = i;
   const ok = q.options[i].ok;
   record(q.w, ok);
-  if (ok && settings.sound) speak(q.w.word);
+  playAnswerFeedback(ok);
+  if (ok && settings.sound) setTimeout(() => speak(q.w.word), 180);
   render();
 }
 function submitAnswer() {
@@ -659,10 +769,14 @@ function submitAnswer() {
   if (!normAnswer(val)) { s.fb = { t: 'bad', m: 'Hãy nhập một từ trước khi kiểm tra.' }; render(); return; }
   if (normAnswer(val) === normAnswer(w.word)) {
     s.locked = true; s.lockedAt = Date.now();
-    record(w, s.attempts === 0 && s.hints === 0 && !s.revealed); // đúng ngay lần đầu, không gợi ý
-    s.fb = { t: 'ok', m: '✓ Chính xác!' };
-    if (settings.sound && s.mode === 'typing') speak(w.word);
-  } else { s.attempts++; s.fb = { t: 'bad', m: '✗ Chưa đúng, hãy thử lại.' }; }
+    record(w, s.attempts === 0 && s.hints === 0 && s.hintStage === 0 && !s.revealed); // đúng ngay lần đầu, không gợi ý
+    s.fb = { t: 'ok', m: 'Chính xác!' };
+    playAnswerFeedback(true);
+    if (settings.sound && s.mode === 'typing') setTimeout(() => speak(w.word), 180);
+  } else {
+    s.attempts++; s.fb = { t: 'bad', m: 'Chưa đúng, hãy thử lại.' };
+    playAnswerFeedback(false);
+  }
   render();
 }
 function revealAnswer() {
@@ -672,34 +786,45 @@ function revealAnswer() {
   s.revealed = true; s.locked = true; s.lockedAt = Date.now();
   record(w, false);
   s.fb = { t: 'bad', m: 'Đáp án: ' + w.word };
+  playAnswerFeedback(false);
   render();
 }
 function matchPick(side, k) {
   const s = session, r = s.round;
   if (!r || s.locked || r.done.has(k)) return;
+  r.feedback = null;
   r.sel[side] = r.sel[side] === k ? null : k;
   const l = r.sel.l, rt = r.sel.r;
   if (!(l && rt)) { render(); return; }
   r.sel = { l: null, r: null };
   if (l === rt) {
     r.done.add(l); s.processed++;
+    r.feedback = { ok: true, message: r.done.size === r.words.length ? 'Hoàn thành lượt này.' : 'Chính xác!' };
     const w = r.words.find(x => keyOf(x) === l);
     record(w, !s.wrong.has(l));
-    if (settings.sound) speak(w.word);
+    playAnswerFeedback(true);
+    if (settings.sound) setTimeout(() => speak(w.word), 180);
     if (r.done.size === r.words.length) {
       s.locked = true; render();
       later(900, advanceRound); // tự sang lượt kế tiếp
     } else render();
   } else {
-    s.wrong.add(l); s.wrong.add(rt); r.flash = { l, r: rt }; s.locked = true; render();
-    later(700, () => { r.flash = null; s.locked = false; render(); });
+    s.wrong.add(l); s.wrong.add(rt); r.flash = { l, r: rt }; r.feedback = { ok: false, message: 'Chưa khớp, hãy chọn lại.' }; s.locked = true; render();
+    playAnswerFeedback(false);
+    later(700, () => { r.flash = null; r.feedback = null; s.locked = false; render(); });
   }
 }
+
 function flashGo(d) {
   const s = session;
+  const list = activeFlashList(s);
   if (d < 0 && s.idx === 0) return;
-  if (d > 0 && s.idx + 1 >= s.total) { finish(); return; }
-  s.idx += d; s.flipped = false; s.top = true; render();
+  if (d > 0 && s.idx + 1 >= list.length) {
+    if (s.phase === 'main') beginFlashReview();
+    else finish();
+    return;
+  }
+  s.idx += d; s.flipped = false; s.fb = null; s.top = true; render();
 }
 
 const ACT = {
@@ -708,7 +833,7 @@ const ACT = {
   leave: () => { endSession(); render(); },
   again: startSession,
   flip: () => {
-    const s = session, k = keyOf(s.list[s.idx]);
+    const s = session, w = curWord(), k = keyOf(w);
     s.flipped = !s.flipped; s.seen.add(k);
     if (!history[k]) history[k] = { ok: 0, bad: 0 };
     history[k].seen = 1; save(); render();
@@ -718,7 +843,12 @@ const ACT = {
   answer: d => answerQuiz(Number(d.i)),
   next,
   speak: d => { const w = curWord(); if (w) speak(w.word, Number(d.rate) || 0.95); },
-  hint: () => { const s = session, w = s.list[s.idx]; if (!s.locked && s.hints < letterCount(w.word) - 1) { s.hints++; render(); } },
+  hint: () => {
+    const s = session, w = s.list[s.idx];
+    if (s.locked) return;
+    if (s.mode === 'listen') { if (s.hintStage < 2) { s.hintStage++; render(); } }
+    else if (s.hints < letterCount(w.word) - 1) { s.hints++; render(); }
+  },
   reveal: revealAnswer,
   mpick: d => matchPick(d.side, d.k)
 };
@@ -752,9 +882,25 @@ async function load() {
 
 $('stores').innerHTML = STORES.map(s => `<button data-store="${s.id}" aria-pressed="${s === store}" ${s.file ? '' : 'disabled'}>${s.id}${s.file ? '' : ' (chưa có dữ liệu)'}</button>`).join('');
 
+let swipeStart = null, suppressCardClickUntil = 0;
+document.addEventListener('pointerdown', e => {
+  const card = e.target.closest && e.target.closest('.fc');
+  if (card && e.isPrimary) swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, card };
+});
+document.addEventListener('pointerup', e => {
+  if (!swipeStart || e.pointerId !== swipeStart.id) return;
+  const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
+  swipeStart = null;
+  if (session && session.mode === 'flash' && Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+    suppressCardClickUntil = Date.now() + 500;
+    flashGo(dx < 0 ? 1 : -1);
+  }
+});
+document.addEventListener('pointercancel', () => { swipeStart = null; });
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[role=button]');
   if (!b) return;
+  if (b.closest('.fc') && Date.now() < suppressCardClickUntil) { e.preventDefault(); return; }
   const d = b.dataset;
   if (d.store) {
     if (!requestExit()) return;
@@ -778,9 +924,23 @@ document.addEventListener('click', e => {
   else if (session && ACT[d.act]) ACT[d.act](d);
   else if (d.act === 'start' || d.act === 'again') ACT[d.act](d);
   else if (d.key) {
+    if (session && session.mode === 'flash' && session.phase === 'review') {
+      if (session.reviewDecisions[d.key]) return;
+      progress[d.key] = d.status;
+      session.reviewDecisions[d.key] = d.status;
+      session.fb = { t: d.status === 'known' ? 'ok' : 'bad', m: d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Từ này sẽ được ôn lại lần sau.' };
+      playAnswerFeedback(d.status === 'known');
+      save(); render(); return;
+    }
     if (progress[d.key] === d.status) delete progress[d.key];
     else progress[d.key] = d.status;
-    if (session && session.mode === 'flash') session.marks[d.key] = progress[d.key] || null;
+    if (session && session.mode === 'flash') {
+      session.marks[d.key] = progress[d.key] || null;
+      session.fb = progress[d.key]
+        ? { t: d.status === 'known' ? 'ok' : 'bad', m: d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Đã đánh dấu cần ôn lại.' }
+        : null;
+      if (progress[d.key]) playAnswerFeedback(d.status === 'known');
+    }
     save();
     const y = scrollY; render(); scrollTo(0, y);
   }
