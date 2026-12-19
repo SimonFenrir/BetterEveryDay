@@ -24,6 +24,65 @@ function shuffle(a) { // trả về bản sao đã xáo, không đụng vào m�
   for (let i = b.length - 1; i > 0; i--) { const j = rnd(i + 1); [b[i], b[j]] = [b[j], b[i]]; }
   return b;
 }
+function clearDungeonTimer(s = session) {
+  if (!s || !s.timerId) return;
+  clearInterval(s.timerId);
+  s.timers = s.timers.filter(id => id !== s.timerId);
+  s.timerId = null;
+}
+function startDungeonTimer() {
+  const s = session;
+  if (!s || s.mode !== 'dungeon' || s.finished || s.locked) return;
+  clearDungeonTimer(s);
+  const update = () => {
+    if (session !== s || s.locked) { clearDungeonTimer(s); return; }
+    const left = Math.max(0, s.deadline - Date.now());
+    const seconds = Math.ceil(left / 1000);
+    const label = $('dungeon-seconds'), bar = $('dungeon-timer');
+    if (label) label.textContent = seconds;
+    if (bar) bar.value = left / 1000;
+    if (left <= 0) {
+      clearDungeonTimer(s);
+      s.locked = true; s.lockedAt = Date.now(); s.lives--;
+      record(s.list[s.idx], false);
+      s.fb = { t: 'bad', m: 'Hết giờ! Hãy ghi nhớ từ này.' };
+      playAnswerFeedback(false);
+      if (s.lives <= 0) finish(); else render();
+    }
+  };
+  s.timerId = setInterval(update, 100);
+  s.timers.push(s.timerId);
+  update();
+}
+function submitDungeonAnswer() {
+  const s = session;
+  if (!s || s.mode !== 'dungeon' || s.locked) return;
+  const val = ($('dungeon-answer') || {}).value || '';
+  if (!normAnswer(val)) {
+    s.fb = { t: 'bad', m: 'Gõ từ tiếng Anh để tấn công.' };
+    playAnswerFeedback(false); render(); return;
+  }
+  if (normAnswer(val) !== normAnswer(s.list[s.idx].word)) {
+    s.fb = { t: 'bad', m: 'Chưa đúng! Hãy thử lại trước khi hết giờ.' };
+    playAnswerFeedback(false); render(); return;
+  }
+  clearDungeonTimer(s);
+  s.locked = true; s.lockedAt = Date.now(); s.kills++;
+  record(s.list[s.idx], true);
+  s.fb = { t: 'ok', m: 'Chính xác! Quái vật đã bị hạ gục.' };
+  playAnswerFeedback(true);
+  render();
+}
+function nextDungeon() {
+  const s = session;
+  if (!s || s.mode !== 'dungeon' || !s.locked) return;
+  s.idx++;
+  if (s.idx >= s.total) { finish(); return; }
+  s.locked = false; s.fb = null; s.attempts = 0;
+  s.duration = Math.min(20000, Math.max(10000, 7000 + letterCount(s.list[s.idx].word) * 550));
+  s.deadline = Date.now() + s.duration;
+  s.top = true; render(); startDungeonTimer();
+}
 
 // ===== Trạng thái =====
 let store = STORES[0], words = [], order = null, canSave = true;
@@ -221,6 +280,7 @@ function restoreSession() {
     session = data.s; $('search').hidden = true;
     session.phase ||= 'main'; session.reviewList ||= []; session.reviewDecisions ||= {};
     if (session.mode === 'quiz') session.quizMode ||= 'combined';
+    if (session.mode === 'dungeon' && !session.finished) session.timerId = null;
     if (session.mode === 'match' && !session.finished) { // hẹn giờ đã mất khi tải lại
       const r = session.round; r.flash = null; session.locked = false;
       if (r.done.size === r.words.length) advanceRound();
@@ -347,6 +407,8 @@ function bar(list) {
 const MODES = {
   flash:  { label: 'Flashcard', min: 1, ok: () => true,
             desc: 'Lật thẻ, nghe phát âm, đánh dấu Đã nhớ / Cần ôn lại.' },
+  dungeon: { label: 'Dungeon', min: 1, ok: () => true,
+             desc: 'Đánh bại quái vật bằng cách gõ từ tiếng Anh trước khi hết giờ. Mỗi lượt có 3 mạng.' },
   quiz:   { label: 'Quiz', min: 1, ok: () => true,
             desc: 'Trắc nghiệm 4 lựa chọn: từ → nghĩa, nghĩa → từ, điền từ vào câu ví dụ.' },
   typing: { label: 'Typing', min: 1, ok: w => !ambiguous.has(w),
@@ -551,7 +613,7 @@ function beginFlashReview() {
 function startSession() {
   const no = Number(location.hash.slice(6)), pack = packOf(no), M = MODES[cfg.mode];
   let pool = pack.filter(M.ok);
-  if (cfg.shuffle) pool = shuffle(pool);
+  if (cfg.shuffle || cfg.mode === 'dungeon') pool = shuffle(pool);
   const list = cfg.count === 'all' ? pool : pool.slice(0, cfg.count);
   const s = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), xp: 0, bonus: false, seen: new Set(), mode: cfg.mode, no, pack, dir: cfg.dir, list, idx: 0, results: [], locked: false, finished: false,
     timers: [], marks: {}, notes: [], flipped: false, phase: 'main', reviewList: [], reviewDecisions: {}, lockedAt: 0, attempts: 0, hints: 0, hintStage: 0, revealed: false, draft: '', fb: null, autoplay: true, chosen: null, quizMode: cfg.quizMode };
@@ -568,6 +630,10 @@ function startSession() {
     s.total = rounds.reduce((n, g) => n + g.length, 0);
     if (dropped.length) s.notes.push(`${dropped.length} từ không xếp được vào lượt nào mà không trùng nghĩa nên bị bỏ qua.`);
     if (s.total >= 2) s.round = makeRound(rounds[0]);
+  } else if (cfg.mode === 'dungeon') {
+    s.total = list.length; s.lives = 3; s.kills = 0;
+    s.duration = Math.min(20000, Math.max(10000, 7000 + letterCount(list[0].word) * 550));
+    s.deadline = Date.now() + s.duration;
   } else s.total = list.length;
   if (s.total < M.min) { notice('Không đủ từ hợp lệ để bắt đầu chế độ này.'); return; }
   endSession();
@@ -575,6 +641,7 @@ function startSession() {
   session = s;
   $('search').value = ''; $('search').hidden = true;
   render();
+  if (s.mode === 'dungeon') startDungeonTimer();
   scrollTo(0, 0);
 }
 
@@ -666,6 +733,34 @@ function renderType(listen) {
   return frame(`<section class="panel">${top}${form}${tools}${fb}${done ? nextBtn() + revealBlock(w) : ''}</section>`, s.idx + (done ? 1 : 0));
 }
 
+function renderDungeon() {
+  const s = session, w = s.list[s.idx], done = s.locked;
+  const seconds = Math.max(0, Math.ceil((s.deadline - Date.now()) / 1000));
+  const result = done
+    ? `${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}${revealBlock(w)}
+       <div class="tools"><button class="primary" data-act="dungeonNext">${s.lives ? 'Quái tiếp theo →' : 'Xem kết quả'}</button></div>`
+    : `<form id="dungeonform" class="ans" autocomplete="off">
+         <input id="dungeon-answer" lang="en" autocomplete="off" autocapitalize="none" spellcheck="false"
+           aria-label="Gõ tên quái vật bằng tiếng Anh" placeholder="Gõ từ tiếng Anh…" data-af>
+         <button class="primary" type="submit">Tấn công</button>
+       </form>${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}`;
+  const hearts = '♥'.repeat(s.lives) + '♡'.repeat(3 - s.lives);
+  return frame(`<section class="dungeon panel" aria-label="Đấu trường từ vựng">
+    <div class="dungeon-hud"><strong aria-label="${s.lives} mạng còn lại">${hearts}</strong>
+      <span>Hạ gục ${s.kills}/${s.total}</span><span><b id="dungeon-seconds">${seconds}</b> giây</span></div>
+    <progress id="dungeon-timer" class="dungeon-timer" value="${seconds}" max="${s.duration / 1000}"></progress>
+    <div class="arena">
+      <div class="monster" style="--monster-hue:${(s.idx * 67) % 360}deg" role="img" aria-label="Quái vật từ vựng">
+        <span class="monster-eyes" aria-hidden="true"><i></i><i></i></span><span class="monster-mouth" aria-hidden="true"></span>
+      </div>
+      <p class="monster-label">${done && s.fb && s.fb.t === 'ok' ? 'Quái vật đã bị đánh bại!' : 'Quái vật xuất hiện!'}</p>
+    </div>
+    <h2 class="dungeon-word" lang="en">${esc(w.word)}</h2>
+    <p class="meta">${esc(w.ipa)}${w.pos ? ` · ${esc(w.pos)}` : ''}</p>
+    ${result}
+  </section>`, s.idx + (done ? 1 : 0));
+}
+
 function renderMatch() {
   const s = session, r = s.round;
   const btn = (w, side) => {
@@ -686,7 +781,13 @@ function renderSummary() {
   const s = session, r = s.result;
   const quizLabel = s.mode === 'quiz' ? ` · ${QUIZ_MODES[s.quizMode].label}` : '';
   let html = `<h2>Hoàn thành ${MODES[s.mode].label}${quizLabel}</h2>`;
-  if (s.mode === 'flash') {
+  if (s.mode === 'dungeon') {
+    const r = s.result;
+    html += `<p class="score">${s.kills}/${s.total} quái vật bị đánh bại</p>
+      <p>Đúng: ${r.correct}. Hết giờ: ${r.wrong}. Mạng còn lại: ${s.lives}/3.</p>`;
+    const bad = r.items.filter(i => !i.ok);
+    if (bad.length) html += `<h3>Từ cần ôn lại</h3><ul class="wrongs">${bad.map(i => `<li><b lang="en">${esc(i.word)}</b>: ${esc(i.meaning)}</li>`).join('')}</ul>`;
+  } else if (s.mode === 'flash') {
     const m = Object.values(s.marks);
     html += `<p>Đã xem ${s.total} thẻ. Đánh dấu Đã nhớ: ${m.filter(v => v === 'known').length}. Đánh dấu Cần ôn lại: ${m.filter(v => v === 'review').length}.</p>`;
     if (s.reviewList.length) {
@@ -708,7 +809,7 @@ function renderSession() {
   const s = session, a = document.activeElement, y = scrollY;
   const sig = a && a.dataset && a.dataset.act && $('view').contains(a)
     ? ['act', 'i', 'k', 'side', 'status', 'rate'].filter(n => a.dataset[n] !== undefined).map(n => `[data-${n}="${CSS.escape(a.dataset[n])}"]`).join('') : '';
-  const fn = { flash: renderFlash, quiz: renderQuiz, typing: () => renderType(false), listen: () => renderType(true), match: renderMatch }[s.mode];
+  const fn = { flash: renderFlash, dungeon: renderDungeon, quiz: renderQuiz, typing: () => renderType(false), listen: () => renderType(true), match: renderMatch }[s.mode];
   $('view').innerHTML = s.finished ? renderSummary() : fn();
   const af = $('view').querySelector('[data-af]') || (sig && $('view').querySelector(sig));
   if (af) { af.focus({ preventScroll: true }); if (af.tagName === 'INPUT' && s.fb && s.fb.t === 'bad') af.select(); }
@@ -842,6 +943,7 @@ const ACT = {
   fnext: () => flashGo(1),
   answer: d => answerQuiz(Number(d.i)),
   next,
+  dungeonNext: nextDungeon,
   speak: d => { const w = curWord(); if (w) speak(w.word, Number(d.rate) || 0.95); },
   hint: () => {
     const s = session, w = s.list[s.idx];
@@ -874,6 +976,7 @@ async function load() {
     analyze();
     restoreSession();
     render();
+    if (session && session.mode === 'dungeon') startDungeonTimer();
   } catch (e) {
     console.error(e);
     $('view').innerHTML = `<p>Không tải được ${esc(store.file)}. Hãy mở web qua máy chủ (ví dụ Live Server) và kiểm tra file.</p><button data-act="retry">Thử lại</button>`;
@@ -885,7 +988,10 @@ $('stores').innerHTML = STORES.map(s => `<button data-store="${s.id}" aria-press
 let swipeStart = null, suppressCardClickUntil = 0;
 document.addEventListener('pointerdown', e => {
   const card = e.target.closest && e.target.closest('.fc');
-  if (card && e.isPrimary) swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, card };
+  if (card && e.isPrimary) {
+    swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, card };
+    if (card.setPointerCapture) card.setPointerCapture(e.pointerId);
+  }
 });
 document.addEventListener('pointerup', e => {
   if (!swipeStart || e.pointerId !== swipeStart.id) return;
@@ -947,6 +1053,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'ansform') { e.preventDefault(); submitAnswer(); }
+  else if (e.target.id === 'dungeonform') { e.preventDefault(); submitDungeonAnswer(); }
   else if (e.target.id === 'nickform') { e.preventDefault(); saveNick(); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'ans' && session) { session.draft = e.target.value; saveSession(); } });
