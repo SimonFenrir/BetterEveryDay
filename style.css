@@ -130,5 +130,7 @@ body.reduce-motion *{scroll-behavior:auto!important;animation:none!important;tra
 .board{list-style:none;padding:0}
 .board li{display:flex;justify-content:space-between;gap:12px;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .board li.me{background:#29254a;font-weight:600}
+.online-state{display:inline-block;margin-left:8px;color:var(--mute);font-size:.82rem;font-weight:500;white-space:nowrap}
+.online-state.online{color:var(--green)}
 .meta{font-family:"Noto Sans","Segoe UI",system-ui,sans-serif}
 @media (max-width:420px){.stats{grid-template-columns:repeat(2,1fr)}#mainnav{order:4;justify-content:flex-start}.recent-list li{display:block}.recent-list small{display:block}}
