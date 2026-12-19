@@ -9,7 +9,7 @@ const ROUND = 5;   // số cặp tối đa mỗi lượt Matching
 const KEY = 'vocab-progress-v1', HKEY = 'vocab-history-v1', SKEY = 'vocab-settings-v1';
 const GKEY = 'vocab-game-v1';      // XP, streak, biệt danh
 const SSKEY = 'vocab-session-v1';  // phiên đang học (sessionStorage: còn sau khi tải lại, riêng từng tab)
-const XP_ANSWER = 10, XP_FINISH = 20, TZ = 'Asia/Ho_Chi_Minh';
+const XP_NEW_WORD = 5, SCORE_VERSION = 2, TZ = 'Asia/Ho_Chi_Minh';
 const REVIEW_DAYS = [1, 3, 7, 14];
 const DAILY_QUOTES = [
   { en: 'Small steps still move you forward.', vi: 'Những bước nhỏ vẫn đưa bạn tiến lên.' },
@@ -78,13 +78,18 @@ function submitDungeonAnswer() {
     playAnswerFeedback(false); render(); return;
   }
   if (normAnswer(val) !== normAnswer(s.list[s.idx].word)) {
+    s.attempts++;
+    record(s.list[s.idx], false);
     s.fb = { t: 'bad', m: 'Chưa đúng! Hãy thử lại trước khi hết giờ.' };
     playAnswerFeedback(false); render(); return;
   }
   clearDungeonTimer(s);
   s.locked = true; s.lockedAt = Date.now(); s.kills++;
-  record(s.list[s.idx], true);
-  s.fb = { t: 'ok', m: 'Chính xác! Quái vật đã bị hạ gục.' };
+  const mastered = s.attempts === 0;
+  record(s.list[s.idx], mastered);
+  s.fb = { t: 'ok', m: mastered
+    ? 'Chính xác! Quái vật đã bị hạ gục.'
+    : 'Quái vật đã bị hạ gục! Từ này sẽ được ôn lại vì bạn đã thử sai.' };
   playAnswerFeedback(true);
   render();
 }
@@ -103,6 +108,7 @@ function nextDungeon() {
 let store = STORES[0], words = [], order = null, canSave = true;
 let progress = {}, history = {}, settings = { sound: true, reduceMotion: false, filter: 'all' };
 let session = null, resumableSession = null, lastResult = null, lastHash = location.hash, restoring = false;
+let migratedXPWords = false;
 const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m', quizMode: 'combined' };
 
 let corrupted = false;
@@ -126,10 +132,24 @@ function loadJSON(key, fallback) {
 }
 let game;
 function loadAll() {
+  migratedXPWords = false;
   progress = loadJSON(KEY, {});
   history = loadJSON(HKEY, {});       // { khóa từ: { ok, bad, last, seen } }
   Object.assign(settings, loadJSON(SKEY, {}));
   game = Object.assign({ xp: 0, streak: 0, last: '', done: [], nick: '' }, loadJSON(GKEY, {}));
+  if (game.scoreVersion !== SCORE_VERSION || !Array.isArray(game.xpWords)) {
+    game.xpWords = [...new Set([
+      ...Object.entries(history).filter(([, h]) => h && Number(h.ok) > 0).map(([k]) => migrateWordKey(k)),
+      ...(game.scoreVersion === undefined
+        ? Object.entries(progress).filter(([, status]) => status === 'known').map(([k]) => migrateWordKey(k))
+        : [])
+    ])];
+    game.xp = game.xpWords.length * XP_NEW_WORD;
+    game.scoreVersion = SCORE_VERSION;
+    migratedXPWords = true;
+  }
+  game.xpWords = [...new Set(game.xpWords.filter(k => typeof k === 'string'))];
+  if (!Array.isArray(game.done)) game.done = [];
 }
 loadAll();
 store = STORES.find(x => x.id === settings.store) ||
@@ -170,6 +190,9 @@ for (const [data, prefixes] of [
 }
 notice('');
 
+function migrateWordKey(k) {
+  return k.replace(/^2026:/, 'C1-C2:').replace(/^2027:/, 'B1-B2:');
+}
 const keyOf = w => store.id + ':' + norm(w.word);
 const known = list => list.filter(w => progress[keyOf(w)] === 'known').length;
 const packOf = no => words.slice((no - 1) * SIZE, no * SIZE);
@@ -186,6 +209,7 @@ function save() {
   if (!canSave) notice('');
 }
 if (migratedLegacy) save();
+if (migratedXPWords) save();
 
 // ===== XP, cấp độ, streak, thống kê =====
 // Cấp n cần tổng 50·n·(n−1) XP: cấp 1 = 0, cấp 2 = 100, cấp 3 = 300, cấp 4 = 600…
@@ -208,7 +232,6 @@ function addDays(date, days) {
 }
 function dueForReview(w) {
   const k = keyOf(w), h = history[k];
-  if (progress[k] === 'known') return false;
   return progress[k] === 'review' || Boolean(h && h.reviewDue && h.reviewDue <= today());
 }
 function reviewWords(list = words) {
@@ -264,6 +287,7 @@ function dashboard() {
     : '';
   const resume = resumableSession && !resumableSession.finished
     ? `<button class="primary" data-act="resume">▶ Học tiếp phiên đang dở</button>` : '';
+  const newWordsToLevel = Math.ceil(Math.max(0, hi - game.xp) / XP_NEW_WORD);
   return `<section class="dashboard-hero"><p class="eyebrow">Mỗi ngày một chút, tiến bộ mỗi ngày</p><h1>Chào mừng đến Better Every Day</h1>
     <div id="daily-quote" aria-live="polite">${quoteMarkup(DAILY_QUOTES[Math.floor(Date.now() / 12000) % DAILY_QUOTES.length])}</div>
     <div class="tools">${resume}<button data-act="review" ${due.length ? '' : 'disabled'}>Ôn từ đến hạn (${due.length})</button>
@@ -271,6 +295,7 @@ function dashboard() {
       <a class="pack" href="#library">Mở kho từ vựng →</a></div></section>
     <section class="panel" aria-label="Thống kê học tập"><h2>Tổng quan học tập</h2><p><b>Cấp ${n}</b> · còn ${hi - game.xp} XP để lên cấp ${n + 1}</p>
     <progress value="${game.xp - lo}" max="${hi - lo}"></progress>
+    <p class="info">Mỗi từ chỉ thưởng ${XP_NEW_WORD} XP một lần khi trả lời đúng lần đầu; học lại vẫn giúp nhớ lâu nhưng không thể farm điểm. Khoảng ${newWordsToLevel} từ mới đúng để lên cấp tiếp.</p>
     <div class="stats">${card(x.learned, 'Đã học')}${card(x.mastered, 'Đã thuộc')}${card(x.review, 'Cần ôn')}${card(liveStreak(), 'Ngày liên tiếp')}</div>
     <p class="info">${game.last ? 'Ngày học gần nhất: ' + esc(game.last.split('-').reverse().join('/')) : 'Hoàn thành một phiên để bắt đầu chuỗi ngày học.'}</p>
     <p class="info">Ôn cách quãng: ${due.length} từ đến hạn trong kho ${esc(store.id)}.</p>
@@ -320,7 +345,7 @@ function resumeSavedSession() {
 }
 
 // ===== Bảng xếp hạng (tùy chọn, xem leaderboard.js) =====
-const board = { open: false, status: '', rows: [], me: null, stop: null, api: null };
+const board = { open: false, status: '', rows: [], me: null, onlineCount: 0, stop: null, api: null };
 async function boardApi() {
   if (!board.api) board.api = await import('./leaderboard.js');
   return board.api;
@@ -330,8 +355,18 @@ async function syncBoard() {
   if (!game.nick) return;
   try {
     const api = await boardApi();
-    if (api.configured) await api.sync({ nickname: game.nick, totalXP: game.xp, streak: liveStreak() });
+    if (api.configured) await api.sync({ nickname: game.nick, totalXP: game.xp, streak: liveStreak(), masteredCount: game.xpWords.length });
   } catch (e) { console.warn('Chưa đồng bộ được bảng xếp hạng', e); }
+}
+async function connectBoardPresence() {
+  if (!game.nick) return;
+  try {
+    const api = await boardApi();
+    if (api.configured) await api.connectPresence(e => {
+      console.warn('Không cập nhật được trạng thái online.', e);
+      if (board.open) { board.status = 'Không cập nhật được trạng thái online; hãy kiểm tra cấu hình Firebase.'; render(); }
+    });
+  } catch (e) { console.warn('Không kết nối được trạng thái online.', e); }
 }
 async function openBoard() {
   closeBoard();
@@ -340,11 +375,13 @@ async function openBoard() {
   try {
     const api = await boardApi();
     if (!alive()) return;
-    if (!api.configured) { board.status = 'Bảng xếp hạng trực tuyến chưa được cấu hình. XP và streak vẫn được lưu trên thiết bị này.'; render(); return; }
+    if (!api.configured) { board.status = 'Bảng xếp hạng trực tuyến chưa được cấu hình. XP và streak vẫn được lưu trên thiết bị này. Xem hướng dẫn thiết lập Firebase.'; render(); return; }
     await syncBoard();
-    const stop = await api.watch((rows, me) => {
+    await connectBoardPresence();
+    const stop = await api.watch((rows, me, onlineCount) => {
       if (!alive()) return;
-      board.rows = rows; board.me = me; board.status = rows.length ? '' : 'Chưa có ai trên bảng xếp hạng.'; render();
+      board.rows = rows; board.me = me; board.onlineCount = onlineCount;
+      board.status = rows.length ? '' : 'Chưa có ai trên bảng xếp hạng.'; render();
     }, () => { if (alive()) { board.status = 'Không tải được bảng xếp hạng. Hãy kiểm tra mạng rồi mở lại.'; render(); } });
     if (alive()) board.stop = stop; else stop();
   } catch (e) {
@@ -353,10 +390,15 @@ async function openBoard() {
   }
 }
 function boardHtml() {
-  const rows = board.rows.map((r, i) => `<li class="${r.id === board.me ? 'me' : ''}"><span>${i + 1}. ${esc(r.nickname)}${r.id === board.me ? ' (bạn)' : ''}</span><span>${Number(r.totalXP) || 0} XP · 🔥 ${Number(r.streak) || 0}</span></li>`).join('');
+  const rows = board.rows.map((r, i) => `<li class="${r.id === board.me ? 'me' : ''}">
+    <span><b>${i + 1}. ${esc(r.nickname)}</b>${r.id === board.me ? ' (bạn)' : ''}
+      <small class="online-state ${r.online ? 'online' : ''}">${r.online ? '● Đang online' : '○ Offline'}</small></span>
+    <span>${Number(r.totalXP) || 0} XP · ${Number(r.masteredCount) || 0} từ · 🔥 ${Number(r.streak) || 0}</span></li>`).join('');
   return `<section class="panel" aria-label="Bảng xếp hạng"><h2>Top 20</h2>
     <form id="nickform" class="ans"><input id="nick" maxlength="20" aria-label="Biệt danh" placeholder="Biệt danh (2–20 ký tự)" value="${esc(game.nick)}"><button class="primary" type="submit">Lưu tên</button></form>
-    <p class="info">Chỉ khi đặt biệt danh, tên, XP và streak của bạn mới được gửi lên. Điểm tính ở trình duyệt nên không chống gian lận tuyệt đối.</p>
+    <p class="info">${board.onlineCount || 0} người đang online · Xếp hạng theo XP từ những từ mới trả lời đúng lần đầu.</p>
+    <p class="info">Nickname, XP, số từ học và streak sẽ công khai. Điểm tính ở trình duyệt nên vẫn có thể bị sửa bởi người dùng am hiểu kỹ thuật.</p>
+    <p class="info"><a href="FIREBASE_SETUP.md">Hướng dẫn cấu hình Firebase</a></p>
     <p role="status">${esc(board.status)}</p><ol class="board">${rows}</ol>
     <div class="tools"><button data-act="board">Đóng</button></div></section>`;
 }
@@ -681,12 +723,24 @@ function record(w, ok) { // mỗi từ chỉ ghi một lần trong một phiên
   if (s.results.some(r => r.key === k)) return;
   s.results.push({ key: k, word: w.word, meaning: w.meaning, ok });
   const h = history[k] || (history[k] = { ok: 0, bad: 0 });
-  if (ok) { h.ok++; game.xp += XP_ANSWER; s.xp += XP_ANSWER; } else h.bad++;
+  if (ok) {
+    h.ok++;
+    if (!game.xpWords.includes(k)) {
+      game.xpWords.push(k);
+      game.xp += XP_NEW_WORD;
+      s.xp += XP_NEW_WORD;
+    }
+    progress[k] = 'known';
+  } else {
+    h.bad++;
+    progress[k] = 'review';
+  }
   h.last = ok;
   h.lastAt = Date.now();
   h.lastMode = s.mode;
   scheduleReview(w, ok);
   save(); renderHud();
+  syncBoard();
 }
 // Thưởng hoàn thành: mỗi mã phiên chỉ nhận một lần. Flashcard phải lật hết thẻ mới hợp lệ.
 function onSessionComplete(result) {
@@ -694,7 +748,7 @@ function onSessionComplete(result) {
   const valid = s.mode === 'flash' ? s.seen.size >= s.total : result.total > 0;
   if (!valid || game.done.includes(result.id)) return;
   game.done = game.done.concat(result.id).slice(-50);
-  game.xp += XP_FINISH; s.xp += XP_FINISH; s.bonus = true;
+  s.bonus = true;
   touchStreak(); save(); syncBoard();
 }
 function finish() {
@@ -957,7 +1011,7 @@ function renderSummary() {
     if (bad.length) html += `<h3>Từ cần ôn lại</h3><ul class="wrongs">${bad.map(i => `<li><b lang="en">${esc(i.word)}</b>: ${esc(i.meaning)}</li>`).join('')}</ul>`;
   }
   const incomplete = s.mode === 'flash' ? 'cần lật hết thẻ' : 'cần trả lời ít nhất một câu';
-  html += `<p><b>+${s.xp} XP</b>${s.bonus ? ` (gồm ${XP_FINISH} XP hoàn thành) · 🔥 ${liveStreak()} ngày` : ` · Chưa đủ điều kiện thưởng hoàn thành (${incomplete}).`}</p>`;
+  html += `<p><b>+${s.xp} XP</b>${s.bonus ? ` · Hoàn thành phiên, 🔥 ${liveStreak()} ngày` : ` · Chưa đủ điều kiện thưởng hoàn thành (${incomplete}).`}</p>`;
   if (s.notes.length) html += `<ul class="info">${s.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
   return html + '<div class="tools"><button class="primary" data-act="again">Học lại</button><button data-act="leave">Về gói</button></div>';
 }
@@ -1030,12 +1084,13 @@ function submitAnswer() {
   if (!normAnswer(val)) { s.fb = { t: 'bad', m: 'Hãy nhập một từ trước khi kiểm tra.' }; render(); return; }
   if (normAnswer(val) === normAnswer(w.word)) {
     s.locked = true; s.lockedAt = Date.now();
-    record(w, s.attempts === 0 && s.hints === 0 && s.hintStage === 0 && !s.revealed); // đúng ngay lần đầu, không gợi ý
-    s.fb = { t: 'ok', m: 'Chính xác!' };
+    const mastered = s.attempts === 0 && s.hints === 0 && s.hintStage === 0 && !s.revealed;
+    record(w, mastered);
+    s.fb = { t: 'ok', m: mastered ? 'Chính xác!' : 'Đúng rồi! Từ này sẽ được ôn lại vì bạn đã thử sai hoặc dùng gợi ý.' };
     playAnswerFeedback(true);
     if (settings.sound && ['typing', 'spaced'].includes(s.mode)) setTimeout(() => speak(w.word), 180);
   } else {
-    s.attempts++; s.fb = { t: 'bad', m: 'Chưa đúng, hãy thử lại.' };
+    s.attempts++; record(w, false); s.fb = { t: 'bad', m: 'Chưa đúng, hãy thử lại.' };
     playAnswerFeedback(false);
   }
   render();
@@ -1060,9 +1115,12 @@ function matchPick(side, k) {
   r.sel = { l: null, r: null };
   if (l === rt) {
     r.done.add(l); s.processed++;
-    r.feedback = { ok: true, message: r.done.size === r.words.length ? 'Hoàn thành lượt này.' : 'Chính xác!' };
     const w = r.words.find(x => keyOf(x) === l);
-    record(w, !s.wrong.has(l));
+    const mastered = !s.wrong.has(l);
+    r.feedback = { ok: true, message: mastered
+      ? (r.done.size === r.words.length ? 'Hoàn thành lượt này.' : 'Chính xác!')
+      : 'Đúng cặp này, nhưng từ sẽ được ôn lại vì đã ghép sai trước đó.' };
+    record(w, mastered);
     playAnswerFeedback(true);
     if (settings.sound) setTimeout(() => speak(w.word), 180);
     if (r.done.size === r.words.length) {
@@ -1071,6 +1129,9 @@ function matchPick(side, k) {
     } else render();
   } else {
     s.wrong.add(l); s.wrong.add(rt); r.flash = { l, r: rt }; r.feedback = { ok: false, message: 'Chưa khớp, hãy chọn lại.' }; s.locked = true; render();
+    const wrongLeft = r.words.find(w => keyOf(w) === l), wrongRight = r.words.find(w => keyOf(w) === rt);
+    if (wrongLeft) record(wrongLeft, false);
+    if (wrongRight) record(wrongRight, false);
     playAnswerFeedback(false);
     later(700, () => { r.flash = null; r.feedback = null; s.locked = false; render(); });
   }
@@ -1270,4 +1331,5 @@ setInterval(() => {
   const el = $('daily-quote');
   if (el) el.innerHTML = quoteMarkup(DAILY_QUOTES[Math.floor(Date.now() / 12000) % DAILY_QUOTES.length]);
 }, 12000);
+if (game.nick) connectBoardPresence();
 load();
