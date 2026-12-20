@@ -1,10 +1,10 @@
 // Public Firebase web configuration. These values identify the project; they are not secrets.
 const firebaseConfig = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  appId: '',
-  databaseURL: ''
+  apiKey: 'AIzaSyBRLMc3Y3eFnDTb9KfUHVkiYHBztUMcUKY',
+  authDomain: 'project-a-c7c82.firebaseapp.com',
+  projectId: 'project-a-c7c82',
+  appId: '1:710320207343:web:feae63854364355911f21a',
+  databaseURL: 'https://project-a-c7c82-default-rtdb.asia-southeast1.firebasedatabase.app'
 };
 export const configured = Object.values(firebaseConfig).every(Boolean);
 
