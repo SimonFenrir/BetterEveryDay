@@ -9,6 +9,7 @@ const ROUND = 5;   // số cặp tối đa mỗi lượt Matching
 const KEY = 'vocab-progress-v1', HKEY = 'vocab-history-v1', SKEY = 'vocab-settings-v1';
 const GKEY = 'vocab-game-v1';      // XP, streak, biệt danh
 const SSKEY = 'vocab-session-v1';  // phiên đang học (sessionStorage: còn sau khi tải lại, riêng từng tab)
+const AFFIX_KEY = 'affix-learning-v1';
 const XP_NEW_WORD = 5, SCORE_VERSION = 2, TZ = 'Asia/Ho_Chi_Minh';
 const REVIEW_DAYS = [1, 3, 7, 14];
 const DAILY_QUOTES = [
@@ -109,9 +110,224 @@ let store = STORES[0], words = [], order = null, canSave = true;
 let progress = {}, history = {}, settings = { sound: true, reduceMotion: false, filter: 'all' };
 let session = null, resumableSession = null, lastResult = null, lastHash = location.hash, restoring = false;
 let migratedXPWords = false;
-const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m', quizMode: 'combined' };
-
 let corrupted = false;
+const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m', quizMode: 'combined' };
+const emptyAffixProgress = () => ({ waterDate: '', waterPackId: '', unlocked: { prefix: [], suffix: [] }, completed: [], current: null });
+function normalizeAffixProgress(value) {
+  const state = value && typeof value === 'object' ? value : {};
+  const ids = list => Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string'))] : [];
+  const current = state.current && typeof state.current === 'object' ? state.current : null;
+  return {
+    waterDate: typeof state.waterDate === 'string' ? state.waterDate : '',
+    waterPackId: typeof state.waterPackId === 'string' ? state.waterPackId : '',
+    view: state.view === 'lesson' ? 'lesson' : 'garden',
+    unlocked: {
+      prefix: ids(state.unlocked?.prefix),
+      suffix: ids(state.unlocked?.suffix)
+    },
+    completed: ids(state.completed),
+    current: current && typeof current.packId === 'string' ? {
+      packId: current.packId,
+      step: Math.max(0, Math.min(5, Number.isInteger(current.step) ? current.step : 0)),
+      selections: Array.isArray(current.selections) ? current.selections.slice(0, 5).map(x => Number.isInteger(x) && x >= 0 ? x : null) : []
+    } : null
+  };
+}
+let affixProgress = normalizeAffixProgress(loadJSON(AFFIX_KEY, emptyAffixProgress()));
+let affixData = { prefix: null, suffix: null };
+let affixDataStatus = 'idle';
+let affixDataError = '';
+
+function saveAffixProgress() {
+  try {
+    if (!canSave) {
+      notice('Không lưu được tiến độ vườn tiền tố và hậu tố trên trình duyệt này.');
+      return;
+    }
+    localStorage.setItem(AFFIX_KEY, JSON.stringify(affixProgress));
+  } catch (e) {
+    canSave = false;
+    notice('Không lưu được tiến độ vườn tiền tố và hậu tố trên trình duyệt này.');
+  }
+}
+function validateAffixData(data, type) {
+  if (!data || data.type !== type || !Array.isArray(data.packs)) throw new Error(`Dữ liệu ${type} không đúng định dạng.`);
+  const ids = new Set();
+  for (const pack of data.packs) {
+    if (!pack || typeof pack.id !== 'string' || ids.has(pack.id) || !Array.isArray(pack.words) || pack.words.length > 5 || !Array.isArray(pack.quiz) || pack.quiz.length !== 5) {
+      throw new Error(`Pack ${pack?.id || '(không có id)'} trong ${type} không hợp lệ.`);
+    }
+    ids.add(pack.id);
+    if (!pack[ type ] || pack.quiz.some(q => !q || typeof q.question_vi !== 'string' || !Array.isArray(q.options) || !q.options.includes(q.answer))) {
+      throw new Error(`Nội dung pack ${pack.id} trong ${type} không đầy đủ.`);
+    }
+  }
+  return data.packs.slice().sort((a, b) => a.order - b.order);
+}
+async function loadAffixData() {
+  if (affixDataStatus === 'loading' || affixDataStatus === 'loaded') return;
+  affixDataStatus = 'loading';
+  affixDataError = '';
+  try {
+    const [prefixRes, suffixRes] = await Promise.all([fetch('vocab_prefixes.json'), fetch('vocab_suffixes.json')]);
+    if (!prefixRes.ok || !suffixRes.ok) throw new Error(`HTTP ${!prefixRes.ok ? prefixRes.status : suffixRes.status}`);
+    const [prefixData, suffixData] = await Promise.all([prefixRes.json(), suffixRes.json()]);
+    affixData = {
+      prefix: validateAffixData(prefixData, 'prefix'),
+      suffix: validateAffixData(suffixData, 'suffix')
+    };
+    affixDataStatus = 'loaded';
+  } catch (error) {
+    console.error('Không tải được dữ liệu tiền tố/hậu tố:', error);
+    affixDataStatus = 'error';
+    affixDataError = 'Không tải được dữ liệu vườn. Hãy kiểm tra hai file vocab JSON rồi thử lại.';
+  }
+  if (location.hash === '#garden') render();
+}
+function affixPack(type, id) {
+  return affixData[type]?.find(pack => pack.id === id) || null;
+}
+function currentAffixPack() {
+  return affixProgress.current && (affixPack('prefix', affixProgress.current.packId) || affixPack('suffix', affixProgress.current.packId));
+}
+function startAffixPack(type, id) {
+  const pack = affixPack(type, id);
+  if (!pack || !affixProgress.unlocked[type].includes(id)) return;
+  if (affixProgress.current?.packId !== id) {
+    affixProgress.current = { packId: id, step: 0, selections: [] };
+  }
+  affixProgress.view = 'lesson';
+  saveAffixProgress();
+  render();
+}
+async function waterAffixTree(type) {
+  if (!['prefix', 'suffix'].includes(type) || !affixData[type]) return;
+  const water = () => {
+    affixProgress = normalizeAffixProgress(loadJSON(AFFIX_KEY, affixProgress));
+    if (affixProgress.waterDate === today()) return false;
+    const pack = affixData[type].find(item => !affixProgress.unlocked[type].includes(item.id));
+    if (!pack) return false;
+    affixProgress.unlocked[type].push(pack.id);
+    affixProgress.waterDate = today();
+    affixProgress.waterPackId = pack.id;
+    saveAffixProgress();
+    return true;
+  };
+  try {
+    const changed = navigator.locks
+      ? await navigator.locks.request('better-every-day-affix-water', water)
+      : water();
+    if (!changed && affixProgress.waterDate !== today()) notice('Cây này đã mở hết các pack.');
+    render();
+  } catch (error) {
+    console.error('Không thể tưới cây:', error);
+    notice('Không thể lưu lần tưới cây. Hãy thử lại.');
+  }
+}
+function answerAffixQuiz(index) {
+  const current = affixProgress.current, pack = currentAffixPack();
+  if (!current || !pack || current.step >= 5 || current.selections[current.step] != null || !Number.isInteger(index)) return;
+  const question = pack.quiz[current.step];
+  if (!question.options[index]) return;
+  current.selections[current.step] = index;
+  saveAffixProgress();
+  render();
+}
+function nextAffixQuestion() {
+  const current = affixProgress.current, pack = currentAffixPack();
+  if (!current || !pack || current.step >= 5 || current.selections[current.step] == null) return;
+  current.step++;
+  if (current.step === 5 && !affixProgress.completed.includes(pack.id)) affixProgress.completed.push(pack.id);
+  saveAffixProgress();
+  render();
+}
+function retryAffixQuiz() {
+  const pack = currentAffixPack();
+  if (!pack) return;
+  affixProgress.current = { packId: pack.id, step: 0, selections: [] };
+  saveAffixProgress();
+  render();
+}
+function affixWordMarkup(word) {
+  return `<li><strong lang="en">${esc(word.word)}</strong>
+    <span class="affix-word-meta">${esc(word.part_of_speech || 'Chưa có từ loại trong nguồn')}${word.ipa ? ` · ${esc(word.ipa)}` : ''}</span>
+    <p>${word.meaning_vi ? esc(word.meaning_vi) : 'Chưa có nghĩa tiếng Việt trong tài liệu nguồn.'}</p>
+    ${word.example_en ? `<p lang="en">${esc(word.example_en)}</p>${word.example_vi ? `<p>${esc(word.example_vi)}</p>` : ''}` : ''}
+  </li>`;
+}
+function affixLessonMarkup(pack) {
+  const current = affixProgress.current;
+  const isPrefix = !!pack.prefix;
+  const label = isPrefix ? 'Tiền tố' : 'Hậu tố';
+  const affix = isPrefix ? pack.prefix : pack.suffix;
+  const quiz = pack.quiz;
+  let quizMarkup;
+  if (current.step >= 5) {
+    const score = quiz.reduce((total, question, i) => total + (question.options[current.selections[i]] === question.answer ? 1 : 0), 0);
+    quizMarkup = `<section class="affix-quiz panel"><h3>Quiz hoàn tất</h3><p class="score">${score}/5 câu đúng</p>
+      <p>${score === 5 ? 'Tuyệt vời! Bạn đã hoàn thành pack.' : 'Pack đã được lưu; bạn có thể làm lại quiz để luyện thêm.'}</p>
+      <div class="tools"><button class="primary" data-act="affixRetry">Làm lại quiz</button></div></section>`;
+  } else {
+    const question = quiz[current.step], selected = current.selections[current.step];
+    const answered = Number.isInteger(selected);
+    quizMarkup = `<section class="affix-quiz panel"><p class="count">Câu ${current.step + 1} / 5</p><h3>${esc(question.question_vi)}</h3>
+      <div class="opts">${question.options.map((option, i) => {
+        const correct = option === question.answer;
+        const cls = answered && correct ? 'opt ok' : answered && selected === i ? 'opt bad' : 'opt';
+        return `<button class="${cls}" data-act="affixAnswer" data-i="${i}" ${answered ? 'disabled' : ''}>${esc(option)}</button>`;
+      }).join('')}</div>
+      ${answered ? `<p class="answer-feedback ${quiz[current.step].options[selected] === question.answer ? 'is-correct' : 'is-incorrect'}" role="status">${quiz[current.step].options[selected] === question.answer ? 'Chính xác!' : `Chưa đúng. Đáp án: ${esc(question.answer)}`}</p>
+        <div class="tools"><button class="primary" data-act="affixNext">${current.step === 4 ? 'Hoàn thành pack' : 'Câu tiếp theo'}</button></div>` : ''}
+    </section>`;
+  }
+  const wordCountMessage = pack.words.length === 5 ? '' : `<p class="info">Pack này hiện có ${pack.words.length}/5 từ từ tài liệu. Các ví dụ còn thiếu sẽ được bổ sung và kiểm chứng trước khi phát hành nội dung hoàn chỉnh.</p>`;
+  return `<section class="panel affix-lesson"><div class="library-tools"><button data-act="affixBack">← Về khu vườn</button><span>${label} · Pack ${pack.order}</span></div>
+    <h1>${esc(affix)}</h1><p class="affix-meaning"><strong>Nghĩa nguồn:</strong> ${esc(pack.meaning_en || 'Chưa có nghĩa trong nguồn')}
+      ${pack.meaning_vi ? `<br><strong>Nghĩa tiếng Việt:</strong> ${esc(pack.meaning_vi)}` : '<br><span class="info">Bản PDF chỉ ghi nghĩa tiếng Anh; chưa có bản dịch tiếng Việt.</span>'}</p>
+    ${pack.part_of_speech ? `<p><strong>Từ loại:</strong> ${esc(pack.part_of_speech)}</p>` : '<p class="info">Tài liệu không ghi từ loại cho mục tiền tố.</p>'}
+    <p class="info">${esc(pack.explanation_vi || '')}</p>
+    <h2>5 từ vựng</h2>${wordCountMessage}<ul class="affix-words">${pack.words.map(affixWordMarkup).join('')}</ul>
+    <h2>Quiz điền ${isPrefix ? 'tiền tố' : 'hậu tố'}</h2>${quizMarkup}</section>`;
+}
+function affixTreeMarkup(type, label, title) {
+  const packs = affixData[type] || [];
+  const unlocked = affixProgress.unlocked[type];
+  const openCount = unlocked.length;
+  const next = packs.find(pack => !unlocked.includes(pack.id));
+  const stage = openCount === 0 ? 'Hạt giống · đất trống' : openCount < 3 ? 'Mầm non' : openCount < 8 ? 'Cây non' : 'Cây trưởng thành';
+  const icon = openCount === 0 ? '🟫' : openCount < 3 ? '🌱' : openCount < 8 ? '🌿' : '🌳';
+  const canWater = affixProgress.waterDate !== today() && !!next;
+  return `<section class="panel affix-tree" aria-labelledby="${type}-tree-title">
+    <p class="eyebrow">${label}</p><h2 id="${type}-tree-title">${title}</h2>
+    <div class="tree-visual" aria-label="${stage}">${icon}</div>
+    <p class="tree-stage">${stage} · ${openCount}/${packs.length} nhánh đã mở</p>
+    <p class="info">${affixProgress.waterDate === today() ? 'Bạn đã dùng lượt tưới hôm nay.' : 'Mỗi ngày có một lượt tưới dùng chung cho cả hai cây.'}</p>
+    ${next ? `<button class="primary" data-act="affixWater" data-type="${type}" ${canWater ? '' : 'disabled'}>${canWater ? 'Tưới cây hôm nay' : 'Đã tưới hôm nay'}</button>` : '<p class="info">Cây đã mở hết các pack.</p>'}
+    <div class="affix-branches" aria-label="Các nhánh học">
+      ${packs.map((pack, i) => {
+        const isOpen = unlocked.includes(pack.id), isDone = affixProgress.completed.includes(pack.id);
+        const name = isOpen ? (pack.prefix || pack.suffix) : `Nhánh ${i + 1}`;
+        return isOpen
+          ? `<button class="affix-branch ${isDone ? 'is-complete' : ''}" data-act="affixOpen" data-type="${type}" data-id="${esc(pack.id)}">
+              <strong>${esc(name)}</strong><small>${isDone ? 'Đã hoàn thành' : 'Đã mở'} · ${pack.words.length}/5 từ${pack.part_of_speech ? ` · ${esc(pack.part_of_speech)}` : ''}</small>
+            </button>`
+          : `<div class="affix-branch is-locked" aria-label="Nhánh ${i + 1} đang khóa"><strong>🔒 Nhánh ${i + 1}</strong><small>Chưa mở khóa</small></div>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+function affixGardenMarkup() {
+  if (affixDataStatus === 'idle') loadAffixData();
+  if (affixDataStatus === 'loading' || affixDataStatus === 'idle') return '<section class="panel"><h1>Đang chuẩn bị khu vườn…</h1></section>';
+  if (affixDataStatus === 'error') return `<section class="panel"><h1>Không tải được khu vườn</h1><p class="info">${esc(affixDataError)}</p><button data-act="affixReload">Thử lại</button></section>`;
+  const pack = currentAffixPack();
+  if (pack && affixProgress.view === 'lesson' && affixProgress.unlocked.prefix.concat(affixProgress.unlocked.suffix).includes(pack.id)) return affixLessonMarkup(pack);
+  return `<section class="dashboard-hero affix-hero"><p class="eyebrow">Khu học riêng · không ảnh hưởng kho từ thường</p>
+    <h1>Vườn tiền tố & hậu tố</h1><p>Chăm hai cây học tập. Mỗi ngày tưới một lần để mở một nhánh mới gồm một affix, từ vựng và quiz.</p>
+    <p class="info">Tiến độ được lưu trên thiết bị này. Nghĩa tiếng Việt, IPA và ví dụ không có trong PDF sẽ không tự suy đoán.</p></section>
+    <div class="affix-garden">${affixTreeMarkup('prefix', 'Prefix tree', 'Cây tiền tố')}${affixTreeMarkup('suffix', 'Suffix tree', 'Cây hậu tố')}</div>`;
+}
+
 function notice(text) {
   const warn = !canSave ? 'Không lưu được tiến độ lâu dài trên trình duyệt này.'
     : corrupted ? 'Một phần tiến độ đã lưu bị hỏng; bản gốc được giữ lại dưới tên có đuôi "-corrupt".' : '';
@@ -1033,11 +1249,15 @@ function renderSession() {
 function render() {
   if (session) return renderSession();
   renderHud();
+  const inGarden = location.hash === '#garden';
+  $('search').hidden = inGarden;
+  $('stores').hidden = inGarden;
   document.querySelectorAll('#mainnav a').forEach(a => {
-    const active = (location.hash === '#library' ? a.hash === '#library' : a.hash === '' || a.hash === '#');
+    const active = location.hash ? a.hash === location.hash : a.hash === '' || a.hash === '#';
     if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (board.open) { $('view').innerHTML = boardHtml(); return; }
+  if (inGarden) { $('view').innerHTML = affixGardenMarkup(); return; }
   const q = norm($('search').value);
   const no = Number(location.hash.slice(6)); // #pack-3
   const pack = packOf(no);
@@ -1243,6 +1463,13 @@ document.addEventListener('click', e => {
     if (board.open) { closeBoard(); render(); }
     else if (words.length && requestExit()) { endSession(); $('search').value = ''; openBoard(); }
   } else if (d.act === 'retry') load();
+  else if (d.act === 'affixReload') { affixDataStatus = 'idle'; loadAffixData(); render(); }
+  else if (d.act === 'affixWater') waterAffixTree(d.type);
+  else if (d.act === 'affixOpen') startAffixPack(d.type, d.id);
+  else if (d.act === 'affixBack') { affixProgress.view = 'garden'; saveAffixProgress(); render(); }
+  else if (d.act === 'affixAnswer') answerAffixQuiz(Number(d.i));
+  else if (d.act === 'affixNext') nextAffixQuestion();
+  else if (d.act === 'affixRetry') retryAffixQuiz();
   else if (d.act === 'resume') resumeSavedSession();
   else if (d.act === 'review') startReviewSession();
   else if (d.act === 'quick') startQuickSession(Number(d.minutes));
@@ -1321,8 +1548,9 @@ addEventListener('hashchange', () => {
 addEventListener('beforeunload', e => { if (inProgress() && !canSave) { e.preventDefault(); e.returnValue = ''; } });
 // Tab khác vừa lưu: nạp lại để không ghi đè dữ liệu mới bằng dữ liệu cũ.
 addEventListener('storage', e => {
-  if (e.key && ![KEY, HKEY, SKEY, GKEY].includes(e.key)) return;
+  if (e.key && ![KEY, HKEY, SKEY, GKEY, AFFIX_KEY].includes(e.key)) return;
   loadAll();
+  if (e.key === AFFIX_KEY) affixProgress = normalizeAffixProgress(loadJSON(AFFIX_KEY, emptyAffixProgress()));
   if (words.length && !session && !board.open) { const y = scrollY; render(); scrollTo(0, y); } else renderHud();
 });
 renderHud();
