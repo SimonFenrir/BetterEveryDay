@@ -133,4 +133,20 @@ body.reduce-motion *{scroll-behavior:auto!important;animation:none!important;tra
 .online-state{display:inline-block;margin-left:8px;color:var(--mute);font-size:.82rem;font-weight:500;white-space:nowrap}
 .online-state.online{color:var(--green)}
 .meta{font-family:"Noto Sans","Segoe UI",system-ui,sans-serif}
+.affix-garden{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.affix-tree{min-width:0}
+.tree-visual{display:grid;place-items:center;min-height:110px;margin:12px 0 4px;border:1px solid var(--line);border-radius:12px;background:radial-gradient(ellipse at 50% 100%,#7a5a392b,transparent 58%),linear-gradient(180deg,#17211e,#211b2e);font-size:4rem}
+.tree-stage{margin:4px 0;font-weight:800}
+.affix-branches{display:grid;gap:8px;margin-top:16px}
+.affix-branch{display:block;width:100%;padding:10px 12px;text-align:left;background:var(--card-raised);border:1px solid var(--line);border-radius:8px}
+.affix-branch small,.affix-word-meta{display:block;color:var(--mute);font-size:.88rem}
+.affix-branch.is-complete{border-color:var(--green)}
+.affix-branch.is-locked{opacity:.68}
+.affix-lesson h1{font-size:clamp(2rem,7vw,3rem)}
+.affix-meaning{padding:12px;border-left:3px solid var(--cyan);background:#0d0a1680}
+.affix-words{padding-left:22px}
+.affix-words li{padding:10px 0;border-bottom:1px solid var(--line)}
+.affix-words p{margin:4px 0}
+.affix-quiz h3{margin:6px 0}
+@media(max-width:650px){.affix-garden{grid-template-columns:1fr}}
 @media (max-width:420px){.stats{grid-template-columns:repeat(2,1fr)}#mainnav{order:4;justify-content:flex-start}.recent-list li{display:block}.recent-list small{display:block}}
