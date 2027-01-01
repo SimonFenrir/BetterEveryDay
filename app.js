@@ -24,8 +24,20 @@ const RECOVERY_QUOTES = [
   { en: 'A wrong answer is one step closer to a right one.', vi: 'Một đáp án sai đưa bạn gần hơn tới đáp án đúng.' },
   { en: 'Learn from this moment, then try again.', vi: 'Học từ khoảnh khắc này, rồi thử lại nhé.' },
   { en: 'You are building skill, not chasing perfection.', vi: 'Bạn đang rèn kỹ năng, không phải chạy theo sự hoàn hảo.' },
-  { en: 'Breathe, remember, and give it another go.', vi: 'Hít thở, nhớ lại và thử thêm lần nữa.' }
+  { en: 'Breathe, remember, and give it another go.', vi: 'Hít thở, nhớ lại và thử thêm lần nữa.' },
+  { en: 'Every mistake gives your brain a chance to learn.', vi: 'Mỗi lỗi sai cho bạn thêm một cơ hội để học.' },
+  { en: 'Take your time; progress is still progress.', vi: 'Cứ từ từ nhé, tiến bộ vẫn là tiến bộ.' },
+  { en: 'You can try again with what you know now.', vi: 'Bạn có thể thử lại với điều mình vừa học được.' }
 ];
+const PRAISE_QUOTES = [
+  { en: 'Well done! Your effort is paying off.', vi: 'Làm tốt lắm! Nỗ lực của bạn đang mang lại kết quả.' },
+  { en: 'You got it—keep that momentum going.', vi: 'Bạn làm được rồi—hãy tiếp tục đà tiến bộ này nhé.' },
+  { en: 'Great work! One more step forward.', vi: 'Tuyệt vời! Thêm một bước tiến nữa rồi.' },
+  { en: 'Correct! You are growing your skills every day.', vi: 'Chính xác! Bạn đang rèn kỹ năng mỗi ngày.' },
+  { en: 'That answer shows how far you have come.', vi: 'Câu trả lời này cho thấy bạn đã tiến xa thế nào.' },
+  { en: 'Brilliant effort—be proud of your progress.', vi: 'Nỗ lực xuất sắc—hãy tự hào về tiến bộ của mình.' }
+];
+let lastFeedbackQuote = { ok: -1, bad: -1 };
 
 // ===== Tiện ích =====
 const $ = id => document.getElementById(id);
@@ -40,11 +52,90 @@ function shuffle(a) { // trả về bản sao đã xáo, không đụng vào m�
   for (let i = b.length - 1; i > 0; i--) { const j = rnd(i + 1); [b[i], b[j]] = [b[j], b[i]]; }
   return b;
 }
+function randomFeedbackQuote(correct) {
+  const kind = correct ? 'ok' : 'bad', quotes = correct ? PRAISE_QUOTES : RECOVERY_QUOTES;
+  let index = rnd(quotes.length);
+  if (quotes.length > 1 && index === lastFeedbackQuote[kind]) index = (index + 1 + rnd(quotes.length - 1)) % quotes.length;
+  lastFeedbackQuote[kind] = index;
+  return quotes[index];
+}
+function makeFeedback(type, message) {
+  return { t: type, m: message, quote: randomFeedbackQuote(type === 'ok') };
+}
+const DUNGEON_MONSTERS = {
+  slime: { title: 'Slime thân thiện', description: 'Quái cơ bản — trả lời đúng một câu để đánh bại.' },
+  armored_skeleton: { title: 'Bộ xương giáp trụ', description: 'Trả lời đúng 3 câu liên tiếp để phá giáp. Sai sẽ đặt lại chuỗi.' },
+  mimic: { title: 'Rương Mimic tinh nghịch', description: 'Chọn đúng từ khớp với nghĩa; đáp án nhiễu được lấy từ kho từ.' },
+  dark_mage: { title: 'Pháp sư bóng đêm', description: 'Trả lời trong 12 giây — đủ thời gian suy nghĩ nhưng cần tập trung.' }
+};
+function dungeonArt(type) {
+  const face = '<circle cx="42" cy="49" r="3.5" fill="#332947"/><circle cx="58" cy="49" r="3.5" fill="#332947"/><path d="M43 60q7 7 14 0" fill="none" stroke="#332947" stroke-width="3" stroke-linecap="round"/>';
+  const art = {
+    slime: `<path d="M20 70c0-22 8-39 30-39s30 17 30 39c0 11-11 17-30 17S20 81 20 70Z" fill="#91e4b7" stroke="#3b765f" stroke-width="4"/>${face}<path d="M31 39q5-9 12-10" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`,
+    armored_skeleton: `<path d="M25 42a25 25 0 0 1 50 0v9H25z" fill="#d8c8a9" stroke="#665b75" stroke-width="4"/><path d="M20 42h60l-6-12H26z" fill="#a9c5d5" stroke="#526778" stroke-width="4" stroke-linejoin="round"/><path d="M27 58q23-13 46 0v19q-23 13-46 0z" fill="#8eacc0" stroke="#526778" stroke-width="4" stroke-linejoin="round"/>${face}<path d="M39 72h22" stroke="#526778" stroke-width="3" stroke-linecap="round"/>`,
+    mimic: `<path d="M20 42q0-12 12-12h36q12 0 12 12v8H20z" fill="#f3bd72" stroke="#87603f" stroke-width="4"/><path d="M20 50h60v27q0 8-8 8H28q-8 0-8-8z" fill="#d99356" stroke="#87603f" stroke-width="4"/><path d="M48 51v33" stroke="#87603f" stroke-width="4"/>${face}<path d="M44 74h8" stroke="#87603f" stroke-width="3" stroke-linecap="round"/>`,
+    dark_mage: `<path d="M22 48 50 15l28 33-9 5v27q-19 12-38 0V53z" fill="#b9a2ed" stroke="#64558d" stroke-width="4" stroke-linejoin="round"/><path d="M35 41q15-9 30 0" fill="none" stroke="#eee8ff" stroke-width="4" stroke-linecap="round"/>${face}<path d="m76 22 2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#f7df7e"/>`
+  };
+  return `<svg class="monster-art monster-art--${type}" viewBox="0 0 100 100" role="img" aria-label="${esc(DUNGEON_MONSTERS[type].title)}">${art[type]}</svg>`;
+}
+function buildDungeonEncounters(list, offset = 0) {
+  const sequence = ['slime', 'armored_skeleton', 'mimic', 'dark_mage'], encounters = [];
+  let index = 0, orderIndex = 0;
+  while (index < list.length) {
+    let type = sequence[orderIndex++ % sequence.length];
+    let count = type === 'armored_skeleton' ? 3 : 1;
+    if (type === 'armored_skeleton' && list.length - index < count) { type = 'slime'; count = 1; }
+    const word = list[index];
+    let choices = null;
+    if (type === 'mimic') {
+      let distractors = pickDistractors(word, { pack: list }, 3, x => x.pos === word.pos);
+      if (distractors.length < 3) distractors = pickDistractors(word, { pack: list }, 3, () => true);
+      if (distractors.length < 3) type = 'slime';
+      else choices = shuffle([word, ...distractors]);
+    }
+    encounters.push({ type, startIdx: offset + index, endIdx: offset + index + count - 1, correctStreak: 0, choices });
+    index += count;
+  }
+  return encounters;
+}
+function initDungeonSession(s) {
+  s.lives = Number.isInteger(s.lives) ? s.lives : 3;
+  s.kills = Number.isInteger(s.kills) ? s.kills : 0;
+  s.total = s.list.length;
+  if (!Array.isArray(s.encounters)) {
+    s.encounters = buildDungeonEncounters(s.list.slice(s.idx || 0), s.idx || 0);
+    s.encounterIndex = 0;
+  }
+  s.encounterIndex = Math.max(0, Math.min(Number(s.encounterIndex) || 0, s.encounters.length - 1));
+  s.monstersTotal = Number.isInteger(s.monstersTotal)
+    ? s.monstersTotal
+    : s.kills + s.encounters.length - (s.encounterIndex || 0);
+  const encounter = s.encounters[s.encounterIndex];
+  if (encounter && s.idx < encounter.startIdx) s.idx = encounter.startIdx;
+  if (!Number.isFinite(s.duration)) s.duration = dungeonDuration(s, encounter);
+  if (!Number.isFinite(s.deadline)) s.deadline = Date.now() + s.duration;
+}
+function dungeonDuration(s, encounter) {
+  if (encounter && encounter.type === 'dark_mage') return 12000;
+  const word = s.list[s.idx];
+  return Math.min(20000, Math.max(15000, 11000 + letterCount(word.word) * 450));
+}
 function clearDungeonTimer(s = session) {
   if (!s || !s.timerId) return;
   clearInterval(s.timerId);
   s.timers = s.timers.filter(id => id !== s.timerId);
   s.timerId = null;
+}
+function expireDungeonTurn(s) {
+  if (session !== s || s.finished || s.locked) return;
+  clearDungeonTimer(s);
+  s.locked = true; s.lockedAt = Date.now(); s.lives--;
+  record(s.list[s.idx], false);
+  const encounter = s.encounters && s.encounters[s.encounterIndex];
+  if (encounter && encounter.type === 'armored_skeleton') encounter.correctStreak = 0;
+  s.fb = makeFeedback('bad', 'Hết giờ! Hãy ghi nhớ từ này.');
+  playAnswerFeedback(false);
+  if (s.lives <= 0) finish(); else render();
 }
 function startDungeonTimer() {
   const s = session;
@@ -57,50 +148,70 @@ function startDungeonTimer() {
     const label = $('dungeon-seconds'), bar = $('dungeon-timer');
     if (label) label.textContent = seconds;
     if (bar) bar.value = left / 1000;
-    if (left <= 0) {
-      clearDungeonTimer(s);
-      s.locked = true; s.lockedAt = Date.now(); s.lives--;
-      record(s.list[s.idx], false);
-      s.fb = { t: 'bad', m: 'Hết giờ! Hãy ghi nhớ từ này.' };
-      playAnswerFeedback(false);
-      if (s.lives <= 0) finish(); else render();
-    }
+    if (left <= 0) expireDungeonTurn(s);
   };
   s.timerId = setInterval(update, 100);
   s.timers.push(s.timerId);
   update();
 }
-function submitDungeonAnswer() {
+function submitDungeonAnswer(value) {
   const s = session;
   if (!s || s.mode !== 'dungeon' || s.locked) return;
-  const val = ($('dungeon-answer') || {}).value || '';
+  if (Date.now() >= s.deadline) { expireDungeonTurn(s); return; }
+  const submittedAt = Date.now();
+  if (s.lastSubmitAt && submittedAt - s.lastSubmitAt < 300) return;
+  s.lastSubmitAt = submittedAt;
+  const val = value === undefined ? (($('dungeon-answer') || {}).value || '') : value;
+  const w = s.list[s.idx], encounter = s.encounters[s.encounterIndex];
   if (!normAnswer(val)) {
-    s.fb = { t: 'bad', m: 'Gõ từ tiếng Anh để tấn công.' };
+    s.fb = makeFeedback('bad', 'Nhập hoặc chọn một từ để tấn công.');
     playAnswerFeedback(false); render(); return;
   }
-  if (normAnswer(val) !== normAnswer(s.list[s.idx].word)) {
+  if (normAnswer(val) !== normAnswer(w.word)) {
     s.attempts++;
-    record(s.list[s.idx], false);
-    s.fb = { t: 'bad', m: 'Chưa đúng! Hãy thử lại trước khi hết giờ.' };
+    record(w, false);
+    if (encounter && encounter.type === 'armored_skeleton') encounter.correctStreak = 0;
+    s.fb = makeFeedback('bad', encounter && encounter.type === 'armored_skeleton'
+      ? 'Sai rồi! Chuỗi phá giáp đã đặt lại; hãy thử lại trước khi hết giờ.'
+      : 'Chưa đúng! Hãy thử lại trước khi hết giờ.');
     playAnswerFeedback(false); render(); return;
   }
   clearDungeonTimer(s);
-  s.locked = true; s.lockedAt = Date.now(); s.kills++;
+  s.locked = true; s.lockedAt = Date.now();
   const mastered = s.attempts === 0;
-  record(s.list[s.idx], mastered);
-  s.fb = { t: 'ok', m: mastered
-    ? 'Chính xác! Quái vật đã bị hạ gục.'
-    : 'Quái vật đã bị hạ gục! Từ này sẽ được ôn lại vì bạn đã thử sai.' };
+  record(w, mastered);
+  if (encounter && encounter.type === 'armored_skeleton') {
+    encounter.correctStreak++;
+    if (encounter.correctStreak >= 3) {
+      s.kills++;
+      s.fb = makeFeedback('ok', 'Chuỗi 3 câu đúng đã phá vỡ giáp! Bộ xương được giải thoát.');
+    } else {
+      s.fb = makeFeedback('ok', `Chính xác! Giáp yếu đi (${encounter.correctStreak}/3 câu liên tiếp).`);
+    }
+  } else {
+    s.kills++;
+    s.fb = makeFeedback('ok', mastered
+      ? 'Chính xác! Quái vật đã bị đánh bại.'
+      : 'Đúng rồi! Quái vật bị đánh bại; từ này sẽ được ôn lại vì bạn đã thử sai.');
+  }
   playAnswerFeedback(true);
   render();
+}
+function submitDungeonChoice(index) {
+  const s = session, encounter = s && s.encounters[s.encounterIndex];
+  if (!s || !encounter || encounter.type !== 'mimic' || s.locked || !encounter.choices[index]) return;
+  submitDungeonAnswer(encounter.choices[index].word);
 }
 function nextDungeon() {
   const s = session;
   if (!s || s.mode !== 'dungeon' || !s.locked) return;
+  if (Date.now() - s.lockedAt < 350) return;
   s.idx++;
   if (s.idx >= s.total) { finish(); return; }
+  while (s.encounterIndex < s.encounters.length - 1 && s.idx > s.encounters[s.encounterIndex].endIdx) s.encounterIndex++;
   s.locked = false; s.fb = null; s.attempts = 0;
-  s.duration = Math.min(20000, Math.max(10000, 7000 + letterCount(s.list[s.idx].word) * 550));
+  const encounter = s.encounters[s.encounterIndex];
+  s.duration = dungeonDuration(s, encounter);
   s.deadline = Date.now() + s.duration;
   s.top = true; render(); startDungeonTimer();
 }
@@ -277,6 +388,7 @@ function affixLessonMarkup(pack) {
         return `<button class="${cls}" data-act="affixAnswer" data-i="${i}" ${answered ? 'disabled' : ''}>${esc(option)}</button>`;
       }).join('')}</div>
       ${answered ? `<p class="answer-feedback ${quiz[current.step].options[selected] === question.answer ? 'is-correct' : 'is-incorrect'}" role="status">${quiz[current.step].options[selected] === question.answer ? 'Chính xác!' : `Chưa đúng. Đáp án: ${esc(question.answer)}`}</p>
+        ${quoteMarkup(randomFeedbackQuote(quiz[current.step].options[selected] === question.answer), quiz[current.step].options[selected] === question.answer ? 'praise-quote' : 'recovery-quote')}
         <div class="tools"><button class="primary" data-act="affixNext">${current.step === 4 ? 'Hoàn thành pack' : 'Câu tiếp theo'}</button></div>` : ''}
     </section>`;
   }
@@ -487,9 +599,6 @@ function renderHud() {
   el.innerHTML = `<span>Cấp ${levelOf(game.xp)} · ${game.xp} XP</span><span>🔥 ${liveStreak()} ngày</span>
     <button data-act="board" aria-pressed="${board.open}">Xếp hạng</button>`;
 }
-function randomRecoveryQuote() {
-  return RECOVERY_QUOTES[rnd(RECOVERY_QUOTES.length)];
-}
 function quoteMarkup(quote, cls = 'quote-card') {
   return `<blockquote class="${cls}"><p lang="en">${esc(quote.en)}</p><cite lang="vi">${esc(quote.vi)}</cite></blockquote>`;
 }
@@ -507,7 +616,6 @@ function dashboard() {
   return `<section class="dashboard-hero"><p class="eyebrow">Mỗi ngày một chút, tiến bộ mỗi ngày</p><h1>Chào mừng đến Better Every Day</h1>
     <div id="daily-quote" aria-live="polite">${quoteMarkup(DAILY_QUOTES[Math.floor(Date.now() / 12000) % DAILY_QUOTES.length])}</div>
     <div class="tools">${resume}<button data-act="review" ${due.length ? '' : 'disabled'}>Ôn từ đến hạn (${due.length})</button>
-      <button data-act="quick" data-minutes="5">Luyện nhanh · 5 phút</button><button data-act="quick" data-minutes="10">Luyện nhanh · 10 phút</button>
       <a class="pack" href="#library">Mở kho từ vựng →</a></div></section>
     <section class="panel" aria-label="Thống kê học tập"><h2>Tổng quan học tập</h2><p><b>Cấp ${n}</b> · còn ${hi - game.xp} XP để lên cấp ${n + 1}</p>
     <progress value="${game.xp - lo}" max="${hi - lo}"></progress>
@@ -540,22 +648,10 @@ function libraryMarkup() {
   }
   return html + '</div>';
 }
-function startQuickTimer(s) {
-  if (!s || !s.quickDeadline || s.finished) return;
-  const update = () => {
-    if (session !== s || s.finished) return;
-    const remaining = Math.max(0, s.quickDeadline - Date.now());
-    const clock = $('quick-clock'), bar = $('quick-progress');
-    if (clock) clock.textContent = `${Math.ceil(remaining / 60000)} phút`;
-    if (bar) bar.value = remaining / 60000;
-    if (!remaining) finish();
-  };
-  const id = setInterval(update, 1000);
-  s.timers.push(id); s.quickTimerId = id; update();
-}
 function resumeSavedSession() {
   if (!resumableSession) return;
   session = resumableSession; resumableSession = null;
+  if (session.mode === 'dungeon') initDungeonSession(session);
   $('search').hidden = true; closeBoard(); render();
   if (session.mode === 'dungeon') startDungeonTimer();
 }
@@ -643,13 +739,18 @@ function restoreSession() {
       v && v.$s ? new Set(v.$s) : v && v.$w !== undefined ? words[v.$w] : v);
     if (!data || data.sig !== signature()) return;
     const saved = data.s;
+    if (saved.quickMinutes) {
+      dropSession();
+      notice('Phiên luyện nhanh cũ đã được đóng vì chế độ này đã được gỡ; tiến độ từ vựng đã lưu vẫn được giữ.');
+      return;
+    }
     if (location.hash === '#pack-' + saved.no) session = saved;
     else resumableSession = saved;
     const s = session || resumableSession;
     s.phase ||= 'main'; s.reviewList ||= []; s.reviewDecisions ||= {};
-    s.timers = []; s.timerId = null; s.quickTimerId = null;
+    s.timers = []; s.timerId = null;
     if (s.mode === 'quiz') s.quizMode ||= 'combined';
-    if (s.mode === 'dungeon' && !s.finished) s.timerId = null;
+    if (s.mode === 'dungeon') initDungeonSession(s);
     if (s.mode === 'match' && !s.finished) { // hẹn giờ đã mất khi tải lại
       const r = s.round; r.flash = null; s.locked = false;
       if (r.done.size === r.words.length && session) advanceRound();
@@ -743,12 +844,12 @@ function playAnswerFeedback(correct) {
     oscillator.start(); oscillator.stop(feedbackAudio.currentTime + 0.17);
   } catch (e) { console.warn('Không phát được âm thanh phản hồi.', e); }
 }
-function answerFeedbackMarkup(status, message = '') {
+function answerFeedbackMarkup(status, message = '', quote = null) {
   if (!status) return '<div class="answer-feedback" aria-live="polite"></div>';
   const correct = status === 'ok';
   const particles = correct ? '<span class="particles" aria-hidden="true">' +
     Array.from({ length: 8 }, () => '<i></i>').join('') + '</span>' : '';
-  const encouragement = correct ? '' : quoteMarkup(randomRecoveryQuote(), 'recovery-quote');
+  const encouragement = quoteMarkup(quote || randomFeedbackQuote(correct), correct ? 'praise-quote' : 'recovery-quote');
   return `<div class="answer-feedback ${correct ? 'is-correct' : 'is-incorrect'}" role="status" aria-live="polite">
     <span class="feedback-icon" aria-hidden="true">${correct ? '✓' : '✗'}</span><span>${esc(message)}</span>${particles}</div>${encouragement}`;
 }
@@ -780,7 +881,7 @@ const MODES = {
   spaced: { label: 'Spaced Review', min: 1, ok: dueForReview,
             desc: 'Ôn các từ đã đến hạn. Đáp án đúng sẽ giãn dần lịch ôn; từ sai sẽ quay lại lượt ôn sớm.' },
   dungeon: { label: 'Dungeon', min: 1, ok: () => true,
-             desc: 'Đánh bại quái vật bằng cách gõ từ tiếng Anh trước khi hết giờ. Mỗi lượt có 3 mạng.' },
+             desc: 'Đọc nghĩa rồi gõ từ trước khi hết giờ. Slime là quái cơ bản; Bộ xương cần 3 câu đúng liên tiếp, Mimic đưa lựa chọn từ trong kho, còn Pháp sư giới hạn lượt trong 12 giây. Bạn có 3 mạng.' },
   quiz:   { label: 'Quiz', min: 1, ok: () => true,
             desc: 'Trắc nghiệm 4 lựa chọn: từ → nghĩa, nghĩa → từ, điền từ vào câu ví dụ.' },
   typing: { label: 'Typing', min: 1, ok: w => !ambiguous.has(w),
@@ -971,7 +1072,6 @@ function finish() {
   const s = session;
   if (s.finished) return;
   s.timers.forEach(clearTimeout); s.timers.forEach(clearInterval); s.timers = [];
-  s.quickTimerId = null;
   s.finished = true;
   const total = s.results.length, correct = s.results.filter(r => r.ok).length;
   s.result = {
@@ -1022,9 +1122,8 @@ function startSession() {
     if (dropped.length) s.notes.push(`${dropped.length} từ không xếp được vào lượt nào mà không trùng nghĩa nên bị bỏ qua.`);
     if (s.total >= 2) s.round = makeRound(rounds[0]);
   } else if (cfg.mode === 'dungeon') {
-    s.total = list.length; s.lives = 3; s.kills = 0;
-    s.duration = Math.min(20000, Math.max(10000, 7000 + letterCount(list[0].word) * 550));
-    s.deadline = Date.now() + s.duration;
+    s.lives = 3; s.kills = 0; s.encounters = buildDungeonEncounters(list); s.encounterIndex = 0;
+    initDungeonSession(s);
   } else s.total = list.length;
   if (s.total < M.min) { notice('Không đủ từ hợp lệ để bắt đầu chế độ này.'); return; }
   endSession();
@@ -1050,19 +1149,7 @@ function startSpecialSession(mode, list, no) {
   session = s; $('search').value = ''; $('search').hidden = true;
   render(); scrollTo(0, 0);
 }
-function startQuickSession(count) {
-  const pool = shuffle(words.filter(MODES.typing.ok));
-  if (!pool.length) { notice('Chưa có đủ từ phù hợp để bắt đầu phiên nhanh.'); return; }
-  startSpecialSession('typing', pool, 0);
-  if (session) {
-    session.quickMinutes = count;
-    session.quickDuration = count * 60 * 1000;
-    session.quickDeadline = Date.now() + session.quickDuration;
-    render();
-  }
-}
 function restartSession() {
-  if (session && session.quickMinutes) { startQuickSession(session.quickMinutes); return; }
   if (session && session.mode === 'spaced') { startReviewSession(); return; }
   startSession();
 }
@@ -1073,7 +1160,7 @@ const curWord = () => session.mode === 'quiz' ? session.qs[session.idx].w
 function frame(inner, processed) {
   const s = session, total = s.mode === 'flash' && s.phase === 'review' ? s.reviewList.length : s.total;
   const title = s.mode === 'flash' && s.phase === 'review' ? 'Ôn tập cuối phiên'
-    : s.quickMinutes ? `Luyện nhanh · ${s.quickMinutes} phút` : `${MODES[s.mode].label}${s.no ? ` · Gói ${s.no}` : ''}`;
+    : `${MODES[s.mode].label}${s.no ? ` · Gói ${s.no}` : ''}`;
   return `<div class="sbar"><button data-act="exit">← Thoát</button><strong>${title}</strong>
     <label class="snd"><input type="checkbox" data-setting="sound" ${settings.sound ? 'checked' : ''}> Âm thanh</label></div>
     <p class="count">${processed}/${total}</p><progress value="${processed}" max="${total || 1}"></progress>${inner}`;
@@ -1101,7 +1188,7 @@ function renderFlash() {
       <button data-act="fnext">${s.idx + 1 >= list.length ? (s.phase === 'main' ? 'Hoàn thành' : 'Kết thúc ôn tập') : decided ? 'Tiếp tục ôn' : 'Sau →'}</button></div>
     <div class="tools"><button data-act="speak" ${hasTTS ? '' : 'disabled'}>Phát âm</button>
       ${markBtn(w, 'known', 'Đã nhớ', decided)}${markBtn(w, 'review', 'Cần ôn lại', decided)}</div>
-    ${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}
+    ${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m, s.fb && s.fb.quote)}
     ${s.phase === 'review' ? '<p class="info">Chọn “Đã nhớ” để loại từ khỏi lần ôn sau; từ còn cần ôn sẽ được lưu lại.</p>' : ''}
     ${hasTTS ? '' : '<p class="info">Trình duyệt này chưa hỗ trợ phát âm; bạn vẫn học được bằng văn bản.</p>'}`, s.idx + 1);
 }
@@ -1121,7 +1208,7 @@ function renderQuiz() {
   let fb = '';
   if (done) {
     const right = q.options[s.chosen].ok;
-    fb = `${answerFeedbackMarkup(right ? 'ok' : 'bad', right ? 'Chính xác!' : 'Chưa đúng.')}${nextBtn()}${revealBlock(q.w)}`;
+    fb = `${answerFeedbackMarkup(right ? 'ok' : 'bad', right ? 'Chính xác!' : 'Chưa đúng.', s.feedbackQuote)}${nextBtn()}${revealBlock(q.w)}`;
   }
   const note = q.options.length < 4 ? `<p class="info">Câu này chỉ có ${q.options.length} lựa chọn vì không đủ đáp án nhiễu hợp lệ.</p>` : '';
   return frame(`<section class="panel"><p class="qtype">${head}</p>${body}<div class="opts">${opts}</div>${note}<div aria-live="polite">${fb}</div></section>`, s.idx + (done ? 1 : 0));
@@ -1135,8 +1222,6 @@ function pattern(word, shown) { // chỉ hiện số chữ cái và các chữ �
 }
 function renderType(listen) {
   const s = session, w = s.list[s.idx], done = s.locked;
-  const clock = s.quickMinutes ? `<div class="quick-clock"><b id="quick-clock">${Math.ceil(Math.max(0, s.quickDeadline - Date.now()) / 60000)} phút</b>
-    <progress id="quick-progress" value="${Math.max(0, s.quickDeadline - Date.now()) / 60000}" max="${s.quickMinutes}"></progress></div>` : '';
   const top = listen
     ? `<p class="qtype">Nghe và gõ từ bạn nghe được</p>
        <div class="tools"><button data-act="speak">Nghe lại</button><button data-act="speak" data-rate="0.65">Nghe chậm</button></div>
@@ -1154,34 +1239,40 @@ function renderType(listen) {
     ? `${hints}<div class="tools"><button data-act="reveal" ${done ? 'disabled' : ''}>Xem đáp án</button></div>`
     : `<div class="tools"><button data-act="hint" ${done || s.hints >= letterCount(w.word) - 1 ? 'disabled' : ''}>Gợi ý chữ cái</button>
        <button data-act="reveal" ${done ? 'disabled' : ''}>Xem đáp án</button></div>`;
-  const fb = answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m);
-  return frame(`<section class="panel">${clock}${top}${form}${tools}${fb}${done ? nextBtn() + revealBlock(w) : ''}</section>`, s.idx + (done ? 1 : 0));
+  const fb = answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m, s.fb && s.fb.quote);
+  return frame(`<section class="panel">${top}${form}${tools}${fb}${done ? nextBtn() + revealBlock(w) : ''}</section>`, s.idx + (done ? 1 : 0));
 }
 
 function renderDungeon() {
   const s = session, w = s.list[s.idx], done = s.locked;
+  const encounter = s.encounters[s.encounterIndex], monster = DUNGEON_MONSTERS[encounter.type];
   const seconds = Math.max(0, Math.ceil((s.deadline - Date.now()) / 1000));
-  const result = done
-    ? `${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}${revealBlock(w)}
-       <div class="tools"><button class="primary" data-act="dungeonNext">${s.lives ? 'Quái tiếp theo →' : 'Xem kết quả'}</button></div>`
+  const armorProgress = encounter.type === 'armored_skeleton'
+    ? `<p class="monster-progress">Chuỗi phá giáp: ${encounter.correctStreak}/3 câu liên tiếp</p>` : '';
+  const question = `<p class="qtype">Nghĩa của từ cần tìm</p><h2 class="dungeon-meaning">${esc(w.meaning)}</h2>
+    <p class="meta">${w.ipa ? esc(w.ipa) + ' · ' : ''}${w.pos ? esc(w.pos) : ''}</p>`;
+  const challenge = encounter.type === 'mimic'
+    ? `<p class="qtype">Mimic đánh lạc hướng: chọn từ đúng</p><div class="opts">${encounter.choices.map((choice, i) =>
+        `<button class="opt" data-act="dungeonChoice" data-i="${i}" ${done ? 'disabled' : ''} lang="en">${esc(choice.word)}</button>`).join('')}</div>`
     : `<form id="dungeonform" class="ans" autocomplete="off">
          <input id="dungeon-answer" lang="en" autocomplete="off" autocapitalize="none" spellcheck="false"
-           aria-label="Gõ tên quái vật bằng tiếng Anh" placeholder="Gõ từ tiếng Anh…" data-af>
-         <button class="primary" type="submit">Tấn công</button>
-       </form>${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m)}`;
+           aria-label="Gõ từ tiếng Anh tương ứng với nghĩa" placeholder="Gõ từ tiếng Anh…" data-af ${done ? 'disabled' : ''}>
+         <button class="primary" type="submit" ${done ? 'disabled' : ''}>Tấn công</button>
+       </form>`;
+  const result = done
+    ? `${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m, s.fb && s.fb.quote)}${revealBlock(w)}
+       <div class="tools"><button class="primary" data-act="dungeonNext">${s.lives ? 'Quái tiếp theo →' : 'Xem kết quả'}</button></div>`
+    : `${challenge}${answerFeedbackMarkup(s.fb && s.fb.t, s.fb && s.fb.m, s.fb && s.fb.quote)}`;
   const hearts = '♥'.repeat(s.lives) + '♡'.repeat(3 - s.lives);
   return frame(`<section class="dungeon panel" aria-label="Đấu trường từ vựng">
     <div class="dungeon-hud"><strong aria-label="${s.lives} mạng còn lại">${hearts}</strong>
-      <span>Hạ gục ${s.kills}/${s.total}</span><span><b id="dungeon-seconds">${seconds}</b> giây</span></div>
+      <span>Quái ${s.kills}/${s.monstersTotal}</span><span><b id="dungeon-seconds">${seconds}</b> giây</span></div>
     <progress id="dungeon-timer" class="dungeon-timer" value="${seconds}" max="${s.duration / 1000}"></progress>
     <div class="arena">
-      <div class="monster" style="--monster-hue:${(s.idx * 67) % 360}deg" role="img" aria-label="Quái vật từ vựng">
-        <span class="monster-eyes" aria-hidden="true"><i></i><i></i></span><span class="monster-mouth" aria-hidden="true"></span>
-      </div>
-      <p class="monster-label">${done && s.fb && s.fb.t === 'ok' ? 'Quái vật đã bị đánh bại!' : 'Quái vật xuất hiện!'}</p>
+      ${dungeonArt(encounter.type)}
+      <div class="monster-copy"><p class="monster-label">${monster.title}</p><p class="monster-description">${monster.description}</p>${armorProgress}</div>
     </div>
-    <h2 class="dungeon-word" lang="en">${esc(w.word)}</h2>
-    <p class="meta">${esc(w.ipa)}${w.pos ? ` · ${esc(w.pos)}` : ''}</p>
+    ${question}
     ${result}
   </section>`, s.idx + (done ? 1 : 0));
 }
@@ -1195,7 +1286,7 @@ function renderMatch() {
     return `<button class="mc ${ok ? 'ok' : ''} ${bad ? 'bad' : ''}" data-act="mpick" data-side="${side}" data-k="${esc(k)}" aria-pressed="${on}"
       ${ok || s.locked ? 'disabled' : ''}${side === 'l' ? ' lang="en"' : ''}>${mark}${esc(side === 'l' ? w.word : w.meaning)}</button>`;
   };
-  const fb = r.feedback ? answerFeedbackMarkup(r.feedback.ok ? 'ok' : 'bad', r.feedback.message)
+  const fb = r.feedback ? answerFeedbackMarkup(r.feedback.ok ? 'ok' : 'bad', r.feedback.message, r.feedback.quote)
     : answerFeedbackMarkup('', '');
   return frame(`<section class="panel"><p class="qtype">Nối từ tiếng Anh với nghĩa · Lượt ${s.ri + 1}/${s.rounds.length}</p>
     <div class="mt"><div class="col">${r.left.map(w => btn(w, 'l')).join('')}</div><div class="col">${r.right.map(w => btn(w, 'r')).join('')}</div></div>
@@ -1205,11 +1296,10 @@ function renderMatch() {
 function renderSummary() {
   const s = session, r = s.result;
   const quizLabel = s.mode === 'quiz' ? ` · ${QUIZ_MODES[s.quizMode].label}` : '';
-  const sessionTitle = s.quickMinutes ? `Luyện nhanh · ${s.quickMinutes} phút` : `${MODES[s.mode].label}${quizLabel}`;
+  const sessionTitle = `${MODES[s.mode].label}${quizLabel}`;
   let html = `<h2>Hoàn thành ${sessionTitle}</h2>`;
   if (s.mode === 'dungeon') {
-    const r = s.result;
-    html += `<p class="score">${s.kills}/${s.total} quái vật bị đánh bại</p>
+    html += `<p class="score">${s.kills}/${s.monstersTotal} quái vật bị đánh bại</p>
       <p>Đúng: ${r.correct}. Hết giờ: ${r.wrong}. Mạng còn lại: ${s.lives}/3.</p>`;
     const bad = r.items.filter(i => !i.ok);
     if (bad.length) html += `<h3>Từ cần ôn lại</h3><ul class="wrongs">${bad.map(i => `<li><b lang="en">${esc(i.word)}</b>: ${esc(i.meaning)}</li>`).join('')}</ul>`;
@@ -1242,7 +1332,6 @@ function renderSession() {
   if (af) { af.focus({ preventScroll: true }); if (af.tagName === 'INPUT' && s.fb && s.fb.t === 'bad') af.select(); }
   scrollTo(0, s.top ? 0 : y); s.top = false;
   if (s.mode === 'listen' && !s.finished && s.autoplay) { s.autoplay = false; speak(s.list[s.idx].word); } // chỉ phát khi vào câu mới
-  if (s.quickDeadline && !s.quickTimerId) startQuickTimer(s);
   saveSession(); renderHud();
 }
 
@@ -1282,7 +1371,7 @@ function next() { // sang câu kế tiếp (Quiz, Typing, Listening)
   const s = session;
   if (!s || !s.locked || s.finished) return;
   if (Date.now() - s.lockedAt < 350) return; // Enter lặp/nhấn đúp không được bỏ qua phản hồi
-  Object.assign(s, { locked: false, chosen: null, attempts: 0, hints: 0, hintStage: 0, revealed: false, draft: '', fb: null, autoplay: true, top: true });
+  Object.assign(s, { locked: false, chosen: null, feedbackQuote: null, attempts: 0, hints: 0, hintStage: 0, revealed: false, draft: '', fb: null, autoplay: true, top: true });
   s.idx++;
   if (s.idx >= s.total) finish(); else render();
 }
@@ -1291,6 +1380,7 @@ function answerQuiz(i) {
   if (s.locked || !q.options[i]) return; // chặn bấm liên tục
   s.locked = true; s.lockedAt = Date.now(); s.chosen = i;
   const ok = q.options[i].ok;
+  s.feedbackQuote = randomFeedbackQuote(ok);
   record(q.w, ok);
   playAnswerFeedback(ok);
   if (ok && settings.sound) setTimeout(() => speak(q.w.word), 180);
@@ -1301,16 +1391,16 @@ function submitAnswer() {
   if (!s || s.locked || !['typing', 'listen', 'spaced'].includes(s.mode)) return;
   const w = s.list[s.idx], val = ($('ans') || {}).value || '';
   s.draft = val;
-  if (!normAnswer(val)) { s.fb = { t: 'bad', m: 'Hãy nhập một từ trước khi kiểm tra.' }; render(); return; }
+  if (!normAnswer(val)) { s.fb = makeFeedback('bad', 'Hãy nhập một từ trước khi kiểm tra.'); render(); return; }
   if (normAnswer(val) === normAnswer(w.word)) {
     s.locked = true; s.lockedAt = Date.now();
     const mastered = s.attempts === 0 && s.hints === 0 && s.hintStage === 0 && !s.revealed;
     record(w, mastered);
-    s.fb = { t: 'ok', m: mastered ? 'Chính xác!' : 'Đúng rồi! Từ này sẽ được ôn lại vì bạn đã thử sai hoặc dùng gợi ý.' };
+    s.fb = makeFeedback('ok', mastered ? 'Chính xác!' : 'Đúng rồi! Từ này sẽ được ôn lại vì bạn đã thử sai hoặc dùng gợi ý.');
     playAnswerFeedback(true);
     if (settings.sound && ['typing', 'spaced'].includes(s.mode)) setTimeout(() => speak(w.word), 180);
   } else {
-    s.attempts++; record(w, false); s.fb = { t: 'bad', m: 'Chưa đúng, hãy thử lại.' };
+    s.attempts++; record(w, false); s.fb = makeFeedback('bad', 'Chưa đúng, hãy thử lại.');
     playAnswerFeedback(false);
   }
   render();
@@ -1321,7 +1411,7 @@ function revealAnswer() {
   const w = s.list[s.idx];
   s.revealed = true; s.locked = true; s.lockedAt = Date.now();
   record(w, false);
-  s.fb = { t: 'bad', m: 'Đáp án: ' + w.word };
+  s.fb = makeFeedback('bad', 'Đáp án: ' + w.word);
   playAnswerFeedback(false);
   render();
 }
@@ -1337,7 +1427,7 @@ function matchPick(side, k) {
     r.done.add(l); s.processed++;
     const w = r.words.find(x => keyOf(x) === l);
     const mastered = !s.wrong.has(l);
-    r.feedback = { ok: true, message: mastered
+    r.feedback = { ok: true, quote: randomFeedbackQuote(true), message: mastered
       ? (r.done.size === r.words.length ? 'Hoàn thành lượt này.' : 'Chính xác!')
       : 'Đúng cặp này, nhưng từ sẽ được ôn lại vì đã ghép sai trước đó.' };
     record(w, mastered);
@@ -1348,7 +1438,7 @@ function matchPick(side, k) {
       later(900, advanceRound); // tự sang lượt kế tiếp
     } else render();
   } else {
-    s.wrong.add(l); s.wrong.add(rt); r.flash = { l, r: rt }; r.feedback = { ok: false, message: 'Chưa khớp, hãy chọn lại.' }; s.locked = true; render();
+    s.wrong.add(l); s.wrong.add(rt); r.flash = { l, r: rt }; r.feedback = { ok: false, quote: randomFeedbackQuote(false), message: 'Chưa khớp, hãy chọn lại.' }; s.locked = true; render();
     const wrongLeft = r.words.find(w => keyOf(w) === l), wrongRight = r.words.find(w => keyOf(w) === rt);
     if (wrongLeft) record(wrongLeft, false);
     if (wrongRight) record(wrongRight, false);
@@ -1386,6 +1476,7 @@ const ACT = {
   answer: d => answerQuiz(Number(d.i)),
   next,
   dungeonNext: nextDungeon,
+  dungeonChoice: d => submitDungeonChoice(Number(d.i)),
   speak: d => { const w = curWord(); if (w) speak(w.word, Number(d.rate) || 0.95); },
   hint: () => {
     const s = session, w = s.list[s.idx];
@@ -1472,7 +1563,6 @@ document.addEventListener('click', e => {
   else if (d.act === 'affixRetry') retryAffixQuiz();
   else if (d.act === 'resume') resumeSavedSession();
   else if (d.act === 'review') startReviewSession();
-  else if (d.act === 'quick') startQuickSession(Number(d.minutes));
   else if (d.act === 'resetFilter') { settings.filter = 'all'; save(); render(); }
   else if (d.act === 'shuffle') {
     const no = Number(location.hash.slice(6));
@@ -1492,7 +1582,7 @@ document.addEventListener('click', e => {
         history[d.key].lastAt = Date.now(); history[d.key].lastMode = 'flash';
       }
       session.reviewDecisions[d.key] = d.status;
-      session.fb = { t: d.status === 'known' ? 'ok' : 'bad', m: d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Từ này sẽ được ôn lại lần sau.' };
+      session.fb = makeFeedback(d.status === 'known' ? 'ok' : 'bad', d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Từ này sẽ được ôn lại lần sau.');
       playAnswerFeedback(d.status === 'known');
       save(); render(); return;
     }
@@ -1508,7 +1598,7 @@ document.addEventListener('click', e => {
     if (session && session.mode === 'flash') {
       session.marks[d.key] = progress[d.key] || null;
       session.fb = progress[d.key]
-        ? { t: d.status === 'known' ? 'ok' : 'bad', m: d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Đã đánh dấu cần ôn lại.' }
+        ? makeFeedback(d.status === 'known' ? 'ok' : 'bad', d.status === 'known' ? 'Đã đánh dấu là đã nhớ.' : 'Đã đánh dấu cần ôn lại.')
         : null;
       if (progress[d.key]) playAnswerFeedback(d.status === 'known');
     }
