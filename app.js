@@ -1558,20 +1558,39 @@ let swipeStart = null, suppressCardClickUntil = 0;
 document.addEventListener('pointerdown', e => {
   const card = e.target.closest && e.target.closest('.fc');
   if (card && e.isPrimary) {
-    swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, card };
-    if (card.setPointerCapture) card.setPointerCapture(e.pointerId);
+    swipeStart = { x: e.clientX, y: e.clientY, id: e.pointerId, card, horizontal: false };
+    card.classList.add('is-dragging');
+    try { card.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+});
+document.addEventListener('pointermove', e => {
+  if (!swipeStart || e.pointerId !== swipeStart.id) return;
+  const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
+  if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+    swipeStart.horizontal = true;
+    const drag = Math.max(-110, Math.min(110, dx * .5));
+    swipeStart.card.style.setProperty('--swipe-x', `${drag}px`);
   }
 });
 document.addEventListener('pointerup', e => {
   if (!swipeStart || e.pointerId !== swipeStart.id) return;
   const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
+  const card = swipeStart.card;
+  card.classList.remove('is-dragging');
+  card.style.removeProperty('--swipe-x');
   swipeStart = null;
-  if (session && session.mode === 'flash' && Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-    suppressCardClickUntil = Date.now() + 500;
+  if (session && session.mode === 'flash' && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+    suppressCardClickUntil = Date.now() + 800;
+    e.preventDefault();
     flashGo(dx < 0 ? 1 : -1);
   }
 });
-document.addEventListener('pointercancel', () => { swipeStart = null; });
+document.addEventListener('pointercancel', e => {
+  if (!swipeStart || e.pointerId !== swipeStart.id) return;
+  swipeStart.card.classList.remove('is-dragging');
+  swipeStart.card.style.removeProperty('--swipe-x');
+  swipeStart = null;
+});
 document.addEventListener('click', e => {
   const b = e.target.closest('button,[role=button]');
   if (!b) return;
