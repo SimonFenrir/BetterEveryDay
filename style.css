@@ -72,13 +72,14 @@ ul.info{padding-left:20px}
 .score{font:600 1.6rem "Noto Serif",serif;margin:8px 0}
 .wrongs{padding-left:20px}
 .fc{perspective:1200px;margin:16px 0;cursor:pointer;border-radius:12px;touch-action:pan-y pinch-zoom}
-.fc-in{position:relative;min-height:340px;transition:transform .5s,translate .16s;transform-style:preserve-3d}
+.fc-in{position:relative;min-height:340px;transition:translate .16s;transform-style:preserve-3d}
 .fc.is-dragging .fc-in{transition:translate .16s}
 .fc.is-dragging{translate:var(--swipe-x,0) 0}
-.fc.flipped .fc-in{transform:rotateY(180deg)}
-.face{position:absolute;inset:0;display:flex;padding:20px;text-align:center;background:var(--card-raised);border:1px solid var(--line);border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform-style:preserve-3d;overflow:auto}
-.face.front{z-index:2;transform:rotateY(0deg)}
-.face.back{z-index:1;transform:rotateY(180deg)}
+.face{position:absolute;inset:0;display:flex;padding:20px;text-align:center;background:var(--card-raised);border:1px solid var(--line);border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:auto;transition:transform .5s ease,visibility 0s linear .25s}
+.face.front{z-index:2;transform:rotateY(0deg);visibility:visible}
+.face.back{z-index:1;transform:rotateY(-180deg);visibility:hidden}
+.fc.flipped .face.front{transform:rotateY(180deg);visibility:hidden}
+.fc.flipped .face.back{transform:rotateY(0deg);visibility:visible;transition-delay:0s}
 .fbody{margin:auto;max-width:100%}
 .fw{font:600 2.2rem/1.2 "Noto Serif",serif;margin:0;overflow-wrap:anywhere}
 .fm{font-size:1.35rem;margin:0 0 8px}
@@ -98,7 +99,7 @@ ul.info{padding-left:20px}
 .dungeon>.meta{text-align:center}.dungeon .ans{margin-bottom:4px}.dungeon .ans input{text-align:center;font-size:1.2rem}
 .dungeon .opts{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 @keyframes monster-float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-8px) rotate(2deg)}}
-@media (prefers-reduced-motion:reduce){.fc-in{transition:none}.particles i{animation:none;display:none}.monster-art{animation:none}*,*::before,*::after{scroll-behavior:auto!important}}
+@media (prefers-reduced-motion:reduce){.fc-in,.face{transition:none}.particles i{animation:none;display:none}.monster-art{animation:none}*,*::before,*::after{scroll-behavior:auto!important}}
 @media (max-width:420px){.mt{gap:6px}.mc{font-size:.95rem}}
 
 /* ===== XP, streak, thống kê, xếp hạng ===== */
