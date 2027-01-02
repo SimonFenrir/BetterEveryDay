@@ -71,11 +71,14 @@ ul.info{padding-left:20px}
 .mc:disabled:not(.ok){opacity:.85}
 .score{font:600 1.6rem "Noto Serif",serif;margin:8px 0}
 .wrongs{padding-left:20px}
-.fc{perspective:1200px;margin:16px 0;cursor:pointer;border-radius:12px}
-.fc-in{position:relative;min-height:340px;transition:transform .5s;transform-style:preserve-3d}
+.fc{perspective:1200px;margin:16px 0;cursor:pointer;border-radius:12px;touch-action:pan-y pinch-zoom}
+.fc-in{position:relative;min-height:340px;transition:transform .5s,translate .16s;transform-style:preserve-3d}
+.fc.is-dragging .fc-in{transition:translate .16s}
+.fc.is-dragging{translate:var(--swipe-x,0) 0}
 .fc.flipped .fc-in{transform:rotateY(180deg)}
-.face{position:absolute;inset:0;display:flex;padding:20px;text-align:center;background:var(--card-raised);border:1px solid var(--line);border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:auto}
-.back{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;display:flex;padding:20px;text-align:center;background:var(--card-raised);border:1px solid var(--line);border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;transform-style:preserve-3d;overflow:auto}
+.face.front{z-index:2;transform:rotateY(0deg)}
+.face.back{z-index:1;transform:rotateY(180deg)}
 .fbody{margin:auto;max-width:100%}
 .fw{font:600 2.2rem/1.2 "Noto Serif",serif;margin:0;overflow-wrap:anywhere}
 .fm{font-size:1.35rem;margin:0 0 8px}
