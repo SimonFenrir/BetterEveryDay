@@ -265,7 +265,7 @@ function validateAffixData(data, type) {
   if (!data || data.type !== type || !Array.isArray(data.packs)) throw new Error(`Dữ liệu ${type} không đúng định dạng.`);
   const ids = new Set();
   for (const pack of data.packs) {
-    if (!pack || typeof pack.id !== 'string' || ids.has(pack.id) || !Array.isArray(pack.words) || pack.words.length > 5 || !Array.isArray(pack.quiz) || pack.quiz.length !== 5) {
+    if (!pack || typeof pack.id !== 'string' || ids.has(pack.id) || !Array.isArray(pack.words) || pack.words.length < 1 || pack.words.length > 5 || !Array.isArray(pack.quiz) || pack.quiz.length !== pack.words.length) {
       throw new Error(`Pack ${pack?.id || '(không có id)'} trong ${type} không hợp lệ.`);
     }
     ids.add(pack.id);
@@ -337,7 +337,7 @@ async function waterAffixTree(type) {
 }
 function answerAffixQuiz(index) {
   const current = affixProgress.current, pack = currentAffixPack();
-  if (!current || !pack || current.step >= 5 || current.selections[current.step] != null || !Number.isInteger(index)) return;
+  if (!current || !pack || current.step >= pack.quiz.length || current.selections[current.step] != null || !Number.isInteger(index)) return;
   const question = pack.quiz[current.step];
   if (!question.options[index]) return;
   current.selections[current.step] = index;
@@ -346,9 +346,9 @@ function answerAffixQuiz(index) {
 }
 function nextAffixQuestion() {
   const current = affixProgress.current, pack = currentAffixPack();
-  if (!current || !pack || current.step >= 5 || current.selections[current.step] == null) return;
+  if (!current || !pack || current.step >= pack.quiz.length || current.selections[current.step] == null) return;
   current.step++;
-  if (current.step === 5 && !affixProgress.completed.includes(pack.id)) affixProgress.completed.push(pack.id);
+  if (current.step === pack.quiz.length && !affixProgress.completed.includes(pack.id)) affixProgress.completed.push(pack.id);
   saveAffixProgress();
   render();
 }
@@ -373,15 +373,15 @@ function affixLessonMarkup(pack) {
   const affix = isPrefix ? pack.prefix : pack.suffix;
   const quiz = pack.quiz;
   let quizMarkup;
-  if (current.step >= 5) {
+  if (current.step >= quiz.length) {
     const score = quiz.reduce((total, question, i) => total + (question.options[current.selections[i]] === question.answer ? 1 : 0), 0);
-    quizMarkup = `<section class="affix-quiz panel"><h3>Quiz hoàn tất</h3><p class="score">${score}/5 câu đúng</p>
-      <p>${score === 5 ? 'Tuyệt vời! Bạn đã hoàn thành pack.' : 'Pack đã được lưu; bạn có thể làm lại quiz để luyện thêm.'}</p>
+    quizMarkup = `<section class="affix-quiz panel"><h3>Quiz hoàn tất</h3><p class="score">${score}/${quiz.length} câu đúng</p>
+      <p>${score === quiz.length ? 'Tuyệt vời! Bạn đã hoàn thành pack.' : 'Pack đã được lưu; bạn có thể làm lại quiz để luyện thêm.'}</p>
       <div class="tools"><button class="primary" data-act="affixRetry">Làm lại quiz</button></div></section>`;
   } else {
     const question = quiz[current.step], selected = current.selections[current.step];
     const answered = Number.isInteger(selected);
-    quizMarkup = `<section class="affix-quiz panel"><p class="count">Câu ${current.step + 1} / 5</p><h3>${esc(question.question_vi)}</h3>
+    quizMarkup = `<section class="affix-quiz panel"><p class="count">Câu ${current.step + 1} / ${quiz.length}</p><h3>${esc(question.question_vi)}</h3>
       <div class="opts">${question.options.map((option, i) => {
         const correct = option === question.answer;
         const cls = answered && correct ? 'opt ok' : answered && selected === i ? 'opt bad' : 'opt';
@@ -389,16 +389,16 @@ function affixLessonMarkup(pack) {
       }).join('')}</div>
       ${answered ? `<p class="answer-feedback ${quiz[current.step].options[selected] === question.answer ? 'is-correct' : 'is-incorrect'}" role="status">${quiz[current.step].options[selected] === question.answer ? 'Chính xác!' : `Chưa đúng. Đáp án: ${esc(question.answer)}`}</p>
         ${quoteMarkup(randomFeedbackQuote(quiz[current.step].options[selected] === question.answer), quiz[current.step].options[selected] === question.answer ? 'praise-quote' : 'recovery-quote')}
-        <div class="tools"><button class="primary" data-act="affixNext">${current.step === 4 ? 'Hoàn thành pack' : 'Câu tiếp theo'}</button></div>` : ''}
+        <div class="tools"><button class="primary" data-act="affixNext">${current.step === quiz.length - 1 ? 'Hoàn thành pack' : 'Câu tiếp theo'}</button></div>` : ''}
     </section>`;
   }
-  const wordCountMessage = pack.words.length === 5 ? '' : `<p class="info">Pack này hiện có ${pack.words.length}/5 từ từ tài liệu. Các ví dụ còn thiếu sẽ được bổ sung và kiểm chứng trước khi phát hành nội dung hoàn chỉnh.</p>`;
+  const wordCountMessage = pack.words.length === 5 ? '' : `<p class="info">Pack này hiện có ${pack.words.length}/5 từ; quiz gồm ${quiz.length} câu tương ứng.</p>`;
   return `<section class="panel affix-lesson"><div class="library-tools"><button data-act="affixBack">← Về khu vườn</button><span>${label} · Pack ${pack.order}</span></div>
     <h1>${esc(affix)}</h1><p class="affix-meaning"><strong>Nghĩa nguồn:</strong> ${esc(pack.meaning_en || 'Chưa có nghĩa trong nguồn')}
       ${pack.meaning_vi ? `<br><strong>Nghĩa tiếng Việt:</strong> ${esc(pack.meaning_vi)}` : '<br><span class="info">Bản PDF chỉ ghi nghĩa tiếng Anh; chưa có bản dịch tiếng Việt.</span>'}</p>
     ${pack.part_of_speech ? `<p><strong>Từ loại:</strong> ${esc(pack.part_of_speech)}</p>` : '<p class="info">Tài liệu không ghi từ loại cho mục tiền tố.</p>'}
     <p class="info">${esc(pack.explanation_vi || '')}</p>
-    <h2>5 từ vựng</h2>${wordCountMessage}<ul class="affix-words">${pack.words.map(affixWordMarkup).join('')}</ul>
+    <h2>${pack.words.length} từ vựng</h2>${wordCountMessage}<ul class="affix-words">${pack.words.map(affixWordMarkup).join('')}</ul>
     <h2>Quiz điền ${isPrefix ? 'tiền tố' : 'hậu tố'}</h2>${quizMarkup}</section>`;
 }
 function affixTreeMarkup(type, label, title) {
