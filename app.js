@@ -280,7 +280,10 @@ async function loadAffixData() {
   affixDataStatus = 'loading';
   affixDataError = '';
   try {
-    const [prefixRes, suffixRes] = await Promise.all([fetch('vocab_prefixes.json'), fetch('vocab_suffixes.json')]);
+    const [prefixRes, suffixRes] = await Promise.all([
+      fetch('vocab_prefixes.json?v=20270102', { cache: 'no-store' }),
+      fetch('vocab_suffixes.json?v=20270102', { cache: 'no-store' })
+    ]);
     if (!prefixRes.ok || !suffixRes.ok) throw new Error(`HTTP ${!prefixRes.ok ? prefixRes.status : suffixRes.status}`);
     const [prefixData, suffixData] = await Promise.all([prefixRes.json(), suffixRes.json()]);
     affixData = {
