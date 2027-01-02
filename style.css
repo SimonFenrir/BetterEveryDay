@@ -149,3 +149,88 @@ body.reduce-motion *{scroll-behavior:auto!important;animation:none!important;tra
 .affix-quiz h3{margin:6px 0}
 @media(max-width:650px){.affix-garden{grid-template-columns:1fr}}
 @media (max-width:420px){.stats{grid-template-columns:repeat(2,1fr)}#mainnav{order:4;justify-content:flex-start}.recent-list li{display:block}.recent-list small{display:block}}
+
+/* ===== Giao diện sáng ===== */
+:root{color-scheme:light;--bg:#f2f7fc;--card:#fff;--card-raised:#f7faff;--ink:#19324d;--mute:#5e748b;--line:#d4e1ee;--blue:#2563eb;--cyan:#0891b2;--green:#16845b;--red:#c43f5c;--orange:#b96716;--pink:#c23c77}
+body{background:radial-gradient(ellipse at 8% -10%,#dcecff 0,transparent 43%),radial-gradient(ellipse at 100% 0,#d8f4f3 0,transparent 38%),var(--bg);color:var(--ink)}
+header{background:#ffffffed;border-bottom:1px solid var(--line);box-shadow:0 4px 22px #26486b12}
+.brand{color:#164e83}
+#hud{color:var(--ink)}
+button,input,.pack{background:var(--card);color:var(--ink)}
+button[aria-pressed=true]{border-color:var(--blue);background:#e6efff;color:#174ea6}
+.nav-link[aria-current=page]{color:#174ea6;background:#e6efff}
+:focus-visible{outline-color:#0e9ab6}
+#notice{color:var(--red)}
+.pack{box-shadow:0 3px 10px #25476b12;background:linear-gradient(135deg,color-mix(in srgb,var(--pack-color,var(--blue)) 8%,white),white)}
+.pack:hover,button:hover:not(:disabled){border-color:var(--blue)}
+.entry{background:#fff;border-color:var(--line)}
+.meta,.ex{color:var(--mute)}
+.setup,.panel{background:linear-gradient(145deg,#fff,#f8fbff);border-color:var(--line);box-shadow:0 8px 26px #294b6b12}
+.info,.count,.qtype,.meta{color:var(--mute)}
+.primary{background:linear-gradient(120deg,#2878e8,#155dc1);border-color:#1c68d2;color:#fff;box-shadow:0 4px 12px #2563eb2b}
+.primary:disabled{background:#dbe5ef;border-color:#dbe5ef;color:#61758a}
+.opt.ok,.mc.ok{border-color:#63bb92;background:#e3f5eb;color:#176b49}
+.opt.bad,.mc.bad{border-color:#e49aa9;background:#fff0f2;color:#a52f49}
+.answer-feedback.is-correct{color:#176b49}
+.answer-feedback.is-incorrect{color:#a52f49}
+.is-correct .feedback-icon{background:#d8f2e4;color:#176b49}
+.is-incorrect .feedback-icon{background:#fbe0e5;color:#a52f49}
+.reveal{border-color:var(--line)}
+.face{background:#fff;border-color:var(--line)}
+.dungeon{border-color:#cbd9e8;box-shadow:0 8px 28px #294b6b12}
+.dungeon-hud strong{color:var(--pink);text-shadow:none}
+.arena{border-color:var(--line);background:radial-gradient(ellipse at 50% 70%,#cfe4ff,transparent 58%),linear-gradient(180deg,#f6faff,#eaf3fb)}
+.monster-progress{color:#16845b}
+.dashboard-hero{border-color:#c8dced;background:radial-gradient(ellipse at 92% 8%,#a9e8ed55,transparent 36%),linear-gradient(130deg,#e9f4ff,#fff);box-shadow:0 8px 28px #294b6b12}
+.dashboard-hero::after{background:repeating-linear-gradient(135deg,#4381b00a 0 2px,transparent 2px 12px)}
+.eyebrow{color:#176fa2}
+.quote-card{border-color:var(--cyan);background:#e8f5fb}
+.quote-card p{color:var(--ink)}
+.quote-card cite,.recovery-quote,.praise-quote{color:#087f9b}
+.praise-quote{border-color:var(--green)}
+.settings-row input{accent-color:var(--blue)}
+.board li.me{background:#e8f0ff}
+.online-state.online{color:#16845b}
+.tree-visual{border-color:#cfe0ed;background:radial-gradient(ellipse at 50% 100%,#86c79a55,transparent 58%),linear-gradient(180deg,#e5f5fd,#f5fbff)}
+.affix-branch{background:#f7faff;border-color:var(--line)}
+.affix-branch.is-complete{border-color:#77bd99;background:#f0faf4}
+.affix-branch.is-locked{opacity:.72}
+.affix-meaning{border-color:var(--cyan);background:#edf8fc}
+
+.affix-lesson{max-width:820px;margin:0 auto}
+.affix-lesson .library-tools{margin:0 0 14px}
+.affix-lesson-heading{padding:8px 2px 4px}
+.affix-lesson-heading h1{margin:4px 0 10px;color:#174e83;font-size:clamp(2.4rem,8vw,4rem);line-height:1.05}
+.affix-detail{margin-top:12px;padding:18px 20px}
+.affix-detail h2,.affix-section-heading h2{margin:0 0 10px}
+.affix-detail p{margin:8px 0}
+.affix-field-label{display:inline-block;min-width:100px;margin-right:8px;color:#176fa2;font-size:.82rem;font-weight:800}
+.affix-explanation{padding-top:8px;border-top:1px solid var(--line);color:var(--mute)}
+.affix-vocabulary,.affix-practice{margin-top:28px}
+.affix-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.affix-section-heading .eyebrow{margin-bottom:3px}
+.affix-section-heading h2{font-size:1.45rem}
+.affix-section-count{flex:none;padding:5px 10px;border:1px solid #c9dceb;border-radius:999px;background:#eaf4fb;color:#255b83;font-size:.9rem;font-weight:700}
+.affix-words{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0;list-style:none}
+.affix-word{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 3px 12px #294b6b0a}
+.affix-word-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
+.affix-word-heading strong{font-size:1.18rem;color:#174e83;overflow-wrap:anywhere}
+.affix-word-meta{display:block;flex:1 1 100%;overflow-wrap:anywhere;color:var(--mute);font-size:.82rem}
+.affix-word-meaning{margin:8px 0 0;font-weight:650}
+.affix-example{margin-top:10px;padding-top:8px;border-top:1px solid #e8eff5;color:var(--mute);font-size:.94rem}
+.affix-example p{margin:4px 0}
+.affix-practice .affix-quiz{margin:0}
+.affix-practice .affix-quiz.panel{background:#f8fbff}
+.affix-garden{gap:18px}
+.affix-tree{padding:20px}
+.affix-tree h2{margin:3px 0 0}
+.affix-tree .primary{width:100%;margin:8px 0 2px}
+.affix-branches{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.affix-branch{min-height:72px}
+.affix-branch strong{display:block}
+.affix-branch small{margin-top:3px}
+.affix-locked-list{grid-column:1/-1;border:1px solid var(--line);border-radius:10px;background:#fff}
+.affix-locked-list summary{padding:11px 13px;color:#526d84;font-weight:700;cursor:pointer}
+.affix-locked-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;padding:0 10px 10px}
+.affix-hero{background:radial-gradient(ellipse at 92% 8%,#a9e8ed55,transparent 36%),linear-gradient(130deg,#e9f4ff,#fff)}
+@media(max-width:650px){.affix-words{grid-template-columns:1fr}.affix-detail{padding:16px}}

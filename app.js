@@ -223,14 +223,18 @@ let session = null, resumableSession = null, lastResult = null, lastHash = locat
 let migratedXPWords = false;
 let corrupted = false;
 const cfg = { mode: 'flash', count: 'all', shuffle: false, dir: 'w2m', quizMode: 'combined' };
-const emptyAffixProgress = () => ({ waterDate: '', waterPackId: '', unlocked: { prefix: [], suffix: [] }, completed: [], current: null });
+const emptyAffixProgress = () => ({ waterDates: { prefix: '', suffix: '' }, unlocked: { prefix: [], suffix: [] }, completed: [], current: null });
 function normalizeAffixProgress(value) {
   const state = value && typeof value === 'object' ? value : {};
   const ids = list => Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string'))] : [];
   const current = state.current && typeof state.current === 'object' ? state.current : null;
+  const legacyWaterDate = typeof state.waterDate === 'string' ? state.waterDate : '';
+  const waterDates = state.waterDates && typeof state.waterDates === 'object' ? state.waterDates : {};
   return {
-    waterDate: typeof state.waterDate === 'string' ? state.waterDate : '',
-    waterPackId: typeof state.waterPackId === 'string' ? state.waterPackId : '',
+    waterDates: {
+      prefix: typeof waterDates.prefix === 'string' ? waterDates.prefix : legacyWaterDate,
+      suffix: typeof waterDates.suffix === 'string' ? waterDates.suffix : legacyWaterDate
+    },
     view: state.view === 'lesson' ? 'lesson' : 'garden',
     unlocked: {
       prefix: ids(state.unlocked?.prefix),
@@ -318,12 +322,11 @@ async function waterAffixTree(type) {
   if (!['prefix', 'suffix'].includes(type) || !affixData[type]) return;
   const water = () => {
     affixProgress = normalizeAffixProgress(loadJSON(AFFIX_KEY, affixProgress));
-    if (affixProgress.waterDate === today()) return false;
+    if (affixProgress.waterDates[type] === today()) return false;
     const pack = affixData[type].find(item => !affixProgress.unlocked[type].includes(item.id));
     if (!pack) return false;
     affixProgress.unlocked[type].push(pack.id);
-    affixProgress.waterDate = today();
-    affixProgress.waterPackId = pack.id;
+    affixProgress.waterDates[type] = today();
     saveAffixProgress();
     return true;
   };
@@ -331,7 +334,7 @@ async function waterAffixTree(type) {
     const changed = navigator.locks
       ? await navigator.locks.request('better-every-day-affix-water', water)
       : water();
-    if (!changed && affixProgress.waterDate !== today()) notice('Cây này đã mở hết các pack.');
+    if (!changed && affixProgress.waterDates[type] !== today()) notice('Cây này đã mở hết các pack.');
     render();
   } catch (error) {
     console.error('Không thể tưới cây:', error);
@@ -363,10 +366,11 @@ function retryAffixQuiz() {
   render();
 }
 function affixWordMarkup(word) {
-  return `<li><strong lang="en">${esc(word.word)}</strong>
-    <span class="affix-word-meta">${esc(word.part_of_speech || 'Chưa có từ loại trong nguồn')}${word.ipa ? ` · ${esc(word.ipa)}` : ''}</span>
-    <p>${word.meaning_vi ? esc(word.meaning_vi) : 'Chưa có nghĩa tiếng Việt trong tài liệu nguồn.'}</p>
-    ${word.example_en ? `<p lang="en">${esc(word.example_en)}</p>${word.example_vi ? `<p>${esc(word.example_vi)}</p>` : ''}` : ''}
+  const meta = [word.part_of_speech, word.ipa].filter(Boolean);
+  return `<li class="affix-word">
+    <div class="affix-word-heading"><strong lang="en">${esc(word.word)}</strong>${meta.length ? `<span class="affix-word-meta">${meta.map(esc).join(' · ')}</span>` : ''}</div>
+    ${word.meaning_vi ? `<p class="affix-word-meaning">${esc(word.meaning_vi)}</p>` : ''}
+    ${word.example_en ? `<div class="affix-example"><p lang="en">${esc(word.example_en)}</p>${word.example_vi ? `<p>${esc(word.example_vi)}</p>` : ''}</div>` : ''}
   </li>`;
 }
 function affixLessonMarkup(pack) {
@@ -395,14 +399,30 @@ function affixLessonMarkup(pack) {
         <div class="tools"><button class="primary" data-act="affixNext">${current.step === quiz.length - 1 ? 'Hoàn thành pack' : 'Câu tiếp theo'}</button></div>` : ''}
     </section>`;
   }
-  const wordCountMessage = pack.words.length === 5 ? '' : `<p class="info">Pack này hiện có ${pack.words.length}/5 từ; quiz gồm ${quiz.length} câu tương ứng.</p>`;
-  return `<section class="panel affix-lesson"><div class="library-tools"><button data-act="affixBack">← Về khu vườn</button><span>${label} · Pack ${pack.order}</span></div>
-    <h1>${esc(affix)}</h1><p class="affix-meaning"><strong>Nghĩa nguồn:</strong> ${esc(pack.meaning_en || 'Chưa có nghĩa trong nguồn')}
-      ${pack.meaning_vi ? `<br><strong>Nghĩa tiếng Việt:</strong> ${esc(pack.meaning_vi)}` : '<br><span class="info">Bản PDF chỉ ghi nghĩa tiếng Anh; chưa có bản dịch tiếng Việt.</span>'}</p>
-    ${pack.part_of_speech ? `<p><strong>Từ loại:</strong> ${esc(pack.part_of_speech)}</p>` : '<p class="info">Tài liệu không ghi từ loại cho mục tiền tố.</p>'}
-    <p class="info">${esc(pack.explanation_vi || '')}</p>
-    <h2>${pack.words.length} từ vựng</h2>${wordCountMessage}<ul class="affix-words">${pack.words.map(affixWordMarkup).join('')}</ul>
-    <h2>Quiz điền ${isPrefix ? 'tiền tố' : 'hậu tố'}</h2>${quizMarkup}</section>`;
+  const wordCountMessage = pack.words.length === 5 ? '' : `<p class="info">Bộ này có ${pack.words.length} từ và ${quiz.length} câu luyện tập.</p>`;
+  const explanation = pack.explanation_vi && !/nghĩa tiếng việt của mục này đã được bổ sung/i.test(pack.explanation_vi)
+    ? `<p class="affix-explanation">${esc(pack.explanation_vi)}</p>` : '';
+  return `<section class="affix-lesson">
+    <div class="library-tools"><button data-act="affixBack">← Về khu vườn</button></div>
+    <div class="affix-lesson-heading">
+      <p class="eyebrow">${label} · Bộ ${pack.order}${pack.part_of_speech ? ` · ${esc(pack.part_of_speech)}` : ''}</p>
+      <h1 lang="en">${esc(affix)}</h1>
+    </div>
+    <section class="panel affix-detail" aria-labelledby="affix-meaning-title">
+      <h2 id="affix-meaning-title">Ý nghĩa ${isPrefix ? 'tiền tố' : 'hậu tố'}</h2>
+      ${pack.meaning_en ? `<p><span class="affix-field-label">Nghĩa gốc</span>${esc(pack.meaning_en)}</p>` : ''}
+      ${pack.meaning_vi ? `<p><span class="affix-field-label">Tiếng Việt</span>${esc(pack.meaning_vi)}</p>` : ''}
+      ${explanation}
+    </section>
+    <section class="affix-vocabulary" aria-labelledby="affix-vocabulary-title">
+      <div class="affix-section-heading"><div><p class="eyebrow">Từ vựng</p><h2 id="affix-vocabulary-title">Từ trong bộ này</h2></div><span class="affix-section-count">${pack.words.length} từ</span></div>
+      ${wordCountMessage}<ul class="affix-words">${pack.words.map(affixWordMarkup).join('')}</ul>
+    </section>
+    <section class="affix-practice" aria-labelledby="affix-practice-title">
+      <div class="affix-section-heading"><div><p class="eyebrow">Luyện tập</p><h2 id="affix-practice-title">Hoàn thành ${isPrefix ? 'tiền tố' : 'hậu tố'}</h2></div><span class="affix-section-count">${quiz.length} câu</span></div>
+      ${quizMarkup}
+    </section>
+  </section>`;
 }
 function affixTreeMarkup(type, label, title) {
   const packs = affixData[type] || [];
@@ -411,23 +431,25 @@ function affixTreeMarkup(type, label, title) {
   const next = packs.find(pack => !unlocked.includes(pack.id));
   const stage = openCount === 0 ? 'Hạt giống · đất trống' : openCount < 3 ? 'Mầm non' : openCount < 8 ? 'Cây non' : 'Cây trưởng thành';
   const icon = openCount === 0 ? '🟫' : openCount < 3 ? '🌱' : openCount < 8 ? '🌿' : '🌳';
-  const canWater = affixProgress.waterDate !== today() && !!next;
+  const wateredToday = affixProgress.waterDates[type] === today();
+  const canWater = !wateredToday && !!next;
   return `<section class="panel affix-tree" aria-labelledby="${type}-tree-title">
     <p class="eyebrow">${label}</p><h2 id="${type}-tree-title">${title}</h2>
     <div class="tree-visual" aria-label="${stage}">${icon}</div>
     <p class="tree-stage">${stage} · ${openCount}/${packs.length} nhánh đã mở</p>
-    <p class="info">${affixProgress.waterDate === today() ? 'Bạn đã dùng lượt tưới hôm nay.' : 'Mỗi ngày có một lượt tưới dùng chung cho cả hai cây.'}</p>
-    ${next ? `<button class="primary" data-act="affixWater" data-type="${type}" ${canWater ? '' : 'disabled'}>${canWater ? 'Tưới cây hôm nay' : 'Đã tưới hôm nay'}</button>` : '<p class="info">Cây đã mở hết các pack.</p>'}
-    <div class="affix-branches" aria-label="Các nhánh học">
-      ${packs.map((pack, i) => {
-        const isOpen = unlocked.includes(pack.id), isDone = affixProgress.completed.includes(pack.id);
-        const name = isOpen ? (pack.prefix || pack.suffix) : `Nhánh ${i + 1}`;
-        return isOpen
-          ? `<button class="affix-branch ${isDone ? 'is-complete' : ''}" data-act="affixOpen" data-type="${type}" data-id="${esc(pack.id)}">
-              <strong>${esc(name)}</strong><small>${isDone ? 'Đã hoàn thành' : 'Đã mở'} · ${pack.words.length}/5 từ${pack.part_of_speech ? ` · ${esc(pack.part_of_speech)}` : ''}</small>
-            </button>`
-          : `<div class="affix-branch is-locked" aria-label="Nhánh ${i + 1} đang khóa"><strong>🔒 Nhánh ${i + 1}</strong><small>Chưa mở khóa</small></div>`;
+    <p class="info">${wateredToday ? 'Đã tưới cây này hôm nay.' : `Một lượt tưới mỗi ngày cho cây ${type === 'prefix' ? 'tiền tố' : 'hậu tố'}.`}</p>
+    ${next ? `<button class="primary" data-act="affixWater" data-type="${type}" ${canWater ? '' : 'disabled'}>${canWater ? 'Tưới cây · mở nhánh tiếp theo' : 'Đã tưới hôm nay'}</button>` : '<p class="info">Cây đã mở hết các bộ học.</p>'}
+    <div class="affix-branches" aria-label="Các bộ học">
+      ${packs.filter(pack => unlocked.includes(pack.id)).map(pack => {
+        const isDone = affixProgress.completed.includes(pack.id);
+        const name = pack.prefix || pack.suffix;
+        return `<button class="affix-branch ${isDone ? 'is-complete' : ''}" data-act="affixOpen" data-type="${type}" data-id="${esc(pack.id)}">
+          <strong>${esc(name)}</strong><small>${isDone ? 'Đã hoàn thành' : 'Đã mở'} · ${pack.words.length} từ${pack.part_of_speech ? ` · ${esc(pack.part_of_speech)}` : ''}</small>
+        </button>`;
       }).join('')}
+      ${next ? `<details class="affix-locked-list"><summary>${packs.length - openCount} bộ học đang khóa</summary><div class="affix-locked-groups">
+        ${packs.map((pack, i) => unlocked.includes(pack.id) ? '' : `<div class="affix-branch is-locked"><strong>🔒 Bộ ${i + 1}</strong><small>Chưa mở khóa</small></div>`).join('')}
+      </div></details>` : ''}
     </div>
   </section>`;
 }
@@ -438,9 +460,8 @@ function affixGardenMarkup() {
   const pack = currentAffixPack();
   if (pack && affixProgress.view === 'lesson' && affixProgress.unlocked.prefix.concat(affixProgress.unlocked.suffix).includes(pack.id)) return affixLessonMarkup(pack);
   return `<section class="dashboard-hero affix-hero"><p class="eyebrow">Khu học riêng · không ảnh hưởng kho từ thường</p>
-    <h1>Vườn tiền tố & hậu tố</h1><p>Chăm hai cây học tập. Mỗi ngày tưới một lần để mở một nhánh mới gồm một affix, từ vựng và quiz.</p>
-    <p class="info">Tiến độ được lưu trên thiết bị này. Nghĩa tiếng Việt, IPA và ví dụ không có trong PDF sẽ không tự suy đoán.</p></section>
-    <div class="affix-garden">${affixTreeMarkup('prefix', 'Prefix tree', 'Cây tiền tố')}${affixTreeMarkup('suffix', 'Suffix tree', 'Cây hậu tố')}</div>`;
+    <h1>Vườn tiền tố & hậu tố</h1><p>Học tiền tố và hậu tố theo hai lộ trình riêng. Mỗi cây có một lượt tưới mỗi ngày để mở bộ học tiếp theo.</p></section>
+    <div class="affix-garden">${affixTreeMarkup('prefix', 'Lộ trình tiền tố', 'Cây tiền tố')}${affixTreeMarkup('suffix', 'Lộ trình hậu tố', 'Cây hậu tố')}</div>`;
 }
 
 function notice(text) {
