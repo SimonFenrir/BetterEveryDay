@@ -950,7 +950,7 @@ function setupPanel(pack) {
     <fieldset><legend>Số từ</legend><div class="tools">${counts.map(n => opt('count', n, n + ' từ', cfg.count === n)).join('')}${opt('count', 'all', `Toàn bộ (${available})`, cfg.count === 'all')}</div></fieldset>
     <fieldset><legend>Thứ tự</legend><div class="tools">${opt('shuffle', 'false', 'Thứ tự gốc', !cfg.shuffle)}${opt('shuffle', 'true', 'Ngẫu nhiên', cfg.shuffle)}</div></fieldset>
     ${cfg.mode === 'flash' ? `<fieldset><legend>Chiều học</legend><div class="tools">${opt('dir', 'w2m', 'Nhìn từ đoán nghĩa', cfg.dir === 'w2m')}${opt('dir', 'm2w', 'Nhìn nghĩa đoán từ', cfg.dir === 'm2w')}</div></fieldset>` : ''}
-    ${info}
+    <details class="study-notes"><summary>Chi tiết chế độ & dữ liệu</summary>${info}</details>
     <div class="tools"><button class="primary" data-act="start" ${need ? 'disabled' : ''}>Bắt đầu ${esc(M.label)}</button></div></section>`;
 }
 
@@ -1379,10 +1379,22 @@ function render() {
     $('view').innerHTML = `<div class="library-tools">${filterSelect()}<span>${found.length} kết quả</span></div>` + found.map(entry).join('');
   } else if (location.hash.startsWith('#pack-') && pack.length) {
     const filteredPack = (order || pack).filter(matchesFilter);
-    $('view').innerHTML = `<h2>Gói ${no}</h2>${bar(pack)}${setupPanel(pack)}
-      <div class="library-tools">${filterSelect()}<a class="pack" href="#library">← Về kho từ</a>
-      <button data-act="shuffle">Xáo trộn</button><button data-act="reset">Thứ tự gốc</button></div>` +
-      (filteredPack.length ? filteredPack.map(entry).join('') : '<p class="info">Không có từ nào khớp bộ lọc này trong gói.</p>');
+    $('view').innerHTML = `<section class="pack-learning">
+      <div class="pack-learning-heading">
+        <div><p class="eyebrow">${esc(store.id)} · LỘ TRÌNH TỪ VỰNG</p><h1>Gói ${no}</h1></div>
+        <a class="pack back-to-library" href="#library">← Tất cả gói</a>
+      </div>
+      <div class="pack-progress">${bar(pack)}</div>
+      <div class="library-tools pack-tools">${filterSelect()}<button data-act="shuffle">Xáo trộn từ</button><button data-act="reset">Thứ tự gốc</button></div>
+      <div class="pack-learning-grid">
+        <aside class="study-sidebar" aria-label="Thiết lập buổi học"><p class="eyebrow">Bước 1 · Chuẩn bị</p>${setupPanel(pack)}</aside>
+        <section class="vocabulary-panel" aria-labelledby="pack-vocabulary-title">
+          <div class="section-heading"><div><p class="eyebrow">Bước 2 · Khám phá</p><h2 id="pack-vocabulary-title">Từ vựng trong gói</h2></div>
+            <span class="section-count">${filteredPack.length} / ${pack.length} từ</span></div>
+          <div class="pack-entries">${filteredPack.length ? filteredPack.map(entry).join('') : '<p class="info">Không có từ nào khớp bộ lọc này trong gói.</p>'}</div>
+        </section>
+      </div>
+    </section>`;
   } else if (location.hash === '#library') {
     $('view').innerHTML = libraryMarkup();
   } else {
